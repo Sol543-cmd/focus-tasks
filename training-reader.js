@@ -96,23 +96,47 @@
       wrapText(host, h.quote, h);
     }
   };
-  function wrapText(host, quote, h) {
-    const want = quote.trim();
+  /** The text nodes of a paragraph, each with where it starts in the paragraph's text. */
+  function textNodes(host) {
     const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-    const nodes = []; let all = "";
-    while (walker.nextNode()) { nodes.push([walker.currentNode, all.length]); all += walker.currentNode.nodeValue; }
-    const at = all.indexOf(want);
-    if (at < 0) return;
-    const end = at + want.length;
+    const nodes = []; let len = 0;
+    while (walker.nextNode()) { nodes.push([walker.currentNode, len]); len += walker.currentNode.nodeValue.length; }
+    return { nodes, text: nodes.map(([n]) => n.nodeValue).join("") };
+  }
+  /** Finds a quote in a paragraph, ignoring differences in spaces and line breaks: [start, end] in its text, or null. */
+  function findQuote(text, quote) {
+    const want = quote.replace(/\s+/g, " ").trim();
+    if (!want) return null;
+    // The paragraph's text with runs of white space squeezed to one space, remembering where each character came from.
+    let squeezed = "", map = [], space = false;
+    for (let i = 0; i < text.length; i++) {
+      if (/\s/.test(text[i])) { if (!space && squeezed.length) { squeezed += " "; map.push(i); } space = true; continue; }
+      space = false; squeezed += text[i]; map.push(i);
+    }
+    const at = squeezed.indexOf(want);
+    if (at < 0) return null;
+    return [map[at], map[at + want.length - 1] + 1];
+  }
+  /** Wraps characters start..end of a paragraph in highlight marks (one per text node it crosses). */
+  function wrapOffsets(host, start, end, h) {
+    const { nodes } = textNodes(host);
     for (const [node, off] of nodes) {
-      const a = Math.max(at, off), b = Math.min(end, off + node.nodeValue.length);
+      const len = node.nodeValue.length;
+      const a = Math.max(start, off), b = Math.min(end, off + len);
       if (a >= b) continue;
-      const range = document.createRange();
-      range.setStart(node, a - off); range.setEnd(node, b - off);
+      let piece = node;
+      if (a - off > 0) piece = piece.splitText(a - off);
+      if (b - a < piece.nodeValue.length) piece.splitText(b - a);
+      if (!piece.nodeValue.trim()) continue;
       const mark = document.createElement("mark");
       mark.className = HL[h.color] || HL.yellow; mark.dataset.hl = h.id;
-      range.surroundContents(mark);
+      piece.parentNode.insertBefore(mark, piece);
+      mark.append(piece);
     }
+  }
+  function wrapText(host, quote, h) {
+    const found = findQuote(textNodes(host).text, quote);
+    if (found) wrapOffsets(host, found[0], found[1], h);
   }
 
   // ---------- The reader ----------
@@ -134,7 +158,7 @@
       </div>
       <div class="trr-frame"><div class="trr-clip"><div class="trr-cols tr-prose">${T.bookHtml(opts.courseId, opts.from, opts.to)}<div class="trr-end"></div></div></div></div>
       <div class="trr-foot"><span class="trr-prog"></span>${opts.onDone ? `<button class="tr-btn primary trr-done">${T.esc(opts.doneLabel || "Done reading")}</button>` : ""}</div>
-      <div class="trr-pop" hidden></div>
+      <div class="trr-hlbar" hidden role="toolbar" aria-label="Highlight"></div>
       <div class="trr-aa" hidden></div>`;
     document.body.append(el);
     R.el = el;
@@ -207,7 +231,7 @@
     updateProgress();
   }
   function turn(d) {
-    hidePop();
+    hideBar();
     if (P.layout !== "pages") { const fr = q(".trr-frame"); fr.scrollBy({ top: d * fr.clientHeight * 0.9, behavior: isEink() ? "auto" : "smooth" }); return; }
     goPage(R.page + d);
     setChrome(false);
@@ -255,9 +279,10 @@
     }, { passive: true });
     fr.addEventListener("click", e => {
       if (Date.now() - swiped < 400 || !getSelection().isCollapsed) return;
+      if (Date.now() - barShownAt < 450) return; // the tap that ended a selection
       const mark = e.target.closest("mark[data-hl]");
-      if (mark) { showMarkPop(mark); return; }
-      if (!q(".trr-pop").hidden) { hidePop(); return; }
+      if (mark) { showMarkBar(mark); return; }
+      if (!q(".trr-hlbar").hidden) { hideBar(); return; }
       if (!q(".trr-aa").hidden) { q(".trr-aa").hidden = true; return; }
       const x = (e.clientX - fr.getBoundingClientRect().left) / fr.clientWidth;
       if (P.layout === "pages" && x < 0.28) turn(-1);
@@ -269,7 +294,9 @@
     R.el.querySelector("[data-act=aa]").onclick = () => toggleAa();
     const done = q(".trr-done");
     if (done) done.onclick = () => { const o = R.opts; requestClose(); o.onDone(); };
-    q(".trr-pop").addEventListener("pointerdown", e => e.preventDefault());
+    // Tapping the bar mustn't clear the selection before the color is picked.
+    q(".trr-hlbar").addEventListener("pointerdown", e => e.preventDefault());
+    q(".trr-hlbar").addEventListener("mousedown", e => e.preventDefault());
     window.addEventListener("resize", relayout);
     document.addEventListener("keydown", onKey);
     document.addEventListener("selectionchange", onSelection);
@@ -283,49 +310,79 @@
 
   // ---------- Highlights (select text, pick a color) ----------
 
-  let selTimer = null;
+  // The highlight bar sits along the bottom of the reader (Android's and Boox's own Copy/Share menu appears by the
+  // selection, so a bar there was hidden behind it). It follows the selection while you drag its handles.
+  let selTimer = null, pending = null, barShownAt = 0;
   function onSelection() {
     clearTimeout(selTimer);
-    selTimer = setTimeout(() => {
-      if (!R.el || R.opts.chapter == null) return;
-      const sel = getSelection();
-      if (sel.isCollapsed || !sel.rangeCount) return;
-      const range = sel.getRangeAt(0);
-      const cols = q(".trr-cols");
-      if (!cols.contains(range.commonAncestorContainer)) return;
-      const host = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest("[data-para]");
-      const quote = sel.toString().trim().replace(/\s+/g, " ");
-      if (!host || quote.length < 3) return;
-      const r = range.getBoundingClientRect();
-      showPop(r, `<button data-c="yellow" class="sw hl-y" aria-label="Yellow"></button><button data-c="green" class="sw hl-g" aria-label="Green"></button><button data-c="blue" class="sw hl-b" aria-label="Blue"></button>`, b => {
-        const color = b.dataset.c;
-        if (!color) return;
-        const para = +host.dataset.para;
-        const id = Math.random().toString(16).slice(2, 14).padEnd(12, "0");
-        T.add({ Kind: "highlight", Question: id, Chapter: R.opts.chapter, Para: para, Quote: quote.slice(0, 600), Color: color }, R.opts.courseId);
-        getSelection().removeAllRanges();
-        wrapText(host, quote, { id, color });
-        hidePop();
-      });
-    }, 350);
+    selTimer = setTimeout(readSelection, 120);
   }
-  function showMarkPop(mark) {
-    showPop(mark.getBoundingClientRect(), `<button data-x="1" class="tr-btn">Remove highlight</button>`, () => {
-      T.add({ Kind: "unhighlight", Question: mark.dataset.hl }, R.opts.courseId);
-      R.el.querySelectorAll(`mark[data-hl="${CSS.escape(mark.dataset.hl)}"]`).forEach(m => m.replaceWith(...m.childNodes));
-      hidePop();
-    });
+  function readSelection() {
+    if (!R.el || R.opts.chapter == null) return;
+    const sel = getSelection();
+    const bar = q(".trr-hlbar");
+    if (sel.isCollapsed || !sel.rangeCount) { if (pending) { pending = null; hideBar(); } return; }
+    const range = sel.getRangeAt(0);
+    const cols = q(".trr-cols");
+    if (!cols.contains(range.commonAncestorContainer)) return;
+    const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const host = startEl && startEl.closest("[data-para]");
+    if (!host || !cols.contains(host)) return;
+    // Only the part inside the paragraph where the selection starts (a highlight belongs to one paragraph).
+    const r = range.cloneRange();
+    if (!host.contains(r.endContainer)) r.setEnd(host, host.childNodes.length);
+    const { nodes } = textNodes(host);
+    const offsetOf = (container, offset) => {
+      for (const [node, off] of nodes) if (node === container) return off + offset;
+      // The edge is an element: count the text before it.
+      const pre = document.createRange(); pre.setStart(host, 0); pre.setEnd(container, offset);
+      return pre.toString().length;
+    };
+    const start = offsetOf(r.startContainer, r.startOffset), end = offsetOf(r.endContainer, r.endOffset);
+    const quote = r.toString().replace(/\s+/g, " ").trim();
+    if (quote.length < 2 || end <= start) return;
+    pending = { host, start, end, quote };
+    if (bar.hidden || bar.dataset.mode !== "new") {
+      bar.dataset.mode = "new";
+      bar.innerHTML = `<span class="trr-hl-label">Highlight</span>
+        <button data-c="yellow" class="sw hl-y" aria-label="Yellow"></button><button data-c="green" class="sw hl-g" aria-label="Green"></button><button data-c="blue" class="sw hl-b" aria-label="Blue"></button>
+        <button data-x class="trr-hl-x" aria-label="Cancel">✕</button>`;
+      bar.onclick = e => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.dataset.x != null) { getSelection().removeAllRanges(); pending = null; hideBar(); return; }
+        if (b.dataset.c && pending) addHighlight(pending, b.dataset.c);
+      };
+      bar.hidden = false;
+      barShownAt = Date.now();
+    }
   }
-  function showPop(rect, html, onPick) {
-    const pop = q(".trr-pop");
-    pop.innerHTML = html; pop.hidden = false;
-    const w = pop.offsetWidth, h = pop.offsetHeight;
-    const top = rect.top > h + 70 ? rect.top - h - 10 : rect.bottom + 10;
-    pop.style.top = Math.max(8, Math.min(innerHeight - h - 8, top)) + "px";
-    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, rect.left + rect.width / 2 - w / 2)) + "px";
-    pop.onclick = e => { const b = e.target.closest("button"); if (b) onPick(b); };
+  function addHighlight(p, color) {
+    const id = Math.random().toString(16).slice(2, 14).padEnd(12, "0");
+    T.add({ Kind: "highlight", Question: id, Chapter: R.opts.chapter, Para: +p.host.dataset.para, Quote: p.quote.slice(0, 600), Color: color }, R.opts.courseId);
+    pending = null;
+    getSelection().removeAllRanges();
+    wrapOffsets(p.host, p.start, p.end, { id, color });
+    hideBar();
   }
-  function hidePop() { if (R.el) q(".trr-pop").hidden = true; }
+  function showMarkBar(mark) {
+    const bar = q(".trr-hlbar");
+    bar.dataset.mode = "mark";
+    bar.innerHTML = `<span class="trr-hl-label">“${T.esc(mark.textContent.slice(0, 40))}${mark.textContent.length > 40 ? "…" : ""}”</span>
+      <button data-rm class="tr-btn">Remove highlight</button><button data-x class="trr-hl-x" aria-label="Close">✕</button>`;
+    bar.onclick = e => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.rm != null) {
+        T.add({ Kind: "unhighlight", Question: mark.dataset.hl }, R.opts.courseId);
+        R.el.querySelectorAll(`mark[data-hl="${CSS.escape(mark.dataset.hl)}"]`).forEach(m => { const parent = m.parentNode; m.replaceWith(...m.childNodes); parent.normalize(); });
+      }
+      hideBar();
+    };
+    bar.hidden = false;
+    barShownAt = Date.now();
+  }
+  function hideBar() { if (R.el) { const bar = q(".trr-hlbar"); bar.hidden = true; bar.dataset.mode = ""; } }
 
   // ---------- Text and page settings ----------
 

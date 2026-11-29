@@ -351,9 +351,17 @@ html.eink .tr-fc-stats { background: none; }
 .trr[data-layout="scroll"] .trr-cols { max-width: calc(var(--fs) * 34); margin: 0 auto; padding: 8px var(--m) 40px; }
 .trr-cols { transition: transform .28s ease; will-change: transform; }
 .trr-end { height: 1px; }
-.trr-pop { position: fixed; z-index: 5; background: var(--rsurface); border: 1px solid var(--rline); border-radius: 14px; padding: 6px; display: flex; gap: 6px; box-shadow: 0 8px 26px rgba(0,0,0,.22); }
-.trr-pop .sw { width: 40px; height: 40px; border-radius: 20px; border: 1px solid var(--rline); }
-.trr-pop .sw.hl-y { background: var(--rmark-y); } .trr-pop .sw.hl-g { background: var(--rmark-g); } .trr-pop .sw.hl-b { background: var(--rmark-b); }
+/* Highlight bar: docked along the bottom (the phone's own Copy/Share menu appears by the selection) */
+.trr-hlbar { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px;
+  padding: 10px max(14px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  background: var(--rsurface); border-top: 1px solid var(--rline); box-shadow: 0 -6px 18px rgba(0,0,0,.12); font: 14px system-ui, sans-serif; color: var(--rink); }
+.trr-hl-label { flex: 1; min-width: 0; color: var(--rmuted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trr-hlbar .sw { width: 42px; height: 42px; border-radius: 21px; border: 1px solid var(--rline); flex: none; }
+.trr-hlbar .sw.hl-y { background: var(--rmark-y); } .trr-hlbar .sw.hl-g { background: var(--rmark-g); } .trr-hlbar .sw.hl-b { background: var(--rmark-b); }
+.trr-hl-x { width: 42px; height: 42px; border: 0; background: transparent; color: var(--rmuted); font-size: 18px; flex: none; }
+.trr-hlbar .tr-btn { min-height: 40px; padding: 8px 14px; }
+html.eink .trr-hlbar { box-shadow: none; border-top: 2px solid #000; }
+html.eink .trr-hlbar .sw { border: 2px solid #000; }
 .trr-aa { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; max-height: calc(72vh / var(--app-scale, 1)); overflow-y: auto; background: var(--rsurface); color: var(--rink); border-top: 1px solid var(--rline); border-radius: 16px 16px 0 0; padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); font-family: system-ui, sans-serif; }
 .trr-aa .trr-row { border-color: var(--rline); } .trr-aa .trr-row > span { color: var(--rmuted); }
 .trr-aa .tr-seg button { background: var(--rbg); color: var(--rink); border-color: var(--rline); }
@@ -392,7 +400,7 @@ html.eink .tr-opt.wrong, html.eink .tr-mi.wrong, html.eink .tr-chip.wrong { bord
 html.eink .tr-opt.right::after, html.eink .tr-mi.right::after { content: " ✓"; display: inline; position: static; background: none; color: #000; width: auto; height: auto; font-weight: 700; }
 html.eink .tr-opt.wrong::after { content: " ✕"; font-weight: 700; }
 html.eink .trs { background: rgba(0,0,0,.12); }
-html.eink .trs-card, html.eink .tr-more[open] > div, html.eink .trr-pop { box-shadow: none !important; border: 1.5px solid #000; }
+html.eink .trs-card, html.eink .tr-more[open] > div { box-shadow: none !important; border: 1.5px solid #000; }
 html.eink .tr-tile-n { color: #000; }
 html.eink .trr { --rline: #000; --rmuted: #333; }
 html.eink .trr[data-rtheme="white"] { --rink: #000; --rsurface: #FFF; }
