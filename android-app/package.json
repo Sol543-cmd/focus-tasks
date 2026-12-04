@@ -1,0 +1,14 @@
+{
+  "name": "focus-tasks-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Focus Tasks for Android: a thin app around the Focus Tasks web app on GitHub Pages.",
+  "type": "module",
+  "dependencies": {
+    "@capacitor/android": "7.6.10",
+    "@capacitor/app": "7.1.2",
+    "@capacitor/browser": "7.0.5",
+    "@capacitor/cli": "7.6.10",
+    "@capacitor/core": "7.6.10"
+  }
+}

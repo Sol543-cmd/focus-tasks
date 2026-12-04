@@ -64,6 +64,23 @@ async function start() {
   // Signed in before: show your last copy right away, and sync behind it.
   const known = localStorage.getItem("focus-known") === "1" && cacheGet(files()[0]) != null;
   if (known) { showSignedIn(true); showState(); setStatus("Syncing…"); }
+  if (window.NativeAuth) {
+    // The Android app: its own long-lasting Microsoft sign-in (native.js).
+    await NativeAuth.init(err => {
+      if (err) { setStatus("Sign-in problem: " + err.message, true); return; }
+      const was = !!account; account = NativeAuth.account();
+      lsSet("focus-known", "1");
+      if (needsSignIn) { needsSignIn = false; showReconnect(false); }
+      showSignedIn(true);
+      if (!was) window.dispatchEvent(new Event("focus-signed-in"));
+      reload();
+    });
+    account = NativeAuth.account();
+    try { if (account) localStorage.setItem("focus-known", "1"); else localStorage.removeItem("focus-known"); } catch { /* private mode */ }
+    showSignedIn(!!account);
+    if (account) { window.dispatchEvent(new Event("focus-signed-in")); reload(); }
+    return;
+  }
   client = new window.msal.PublicClientApplication({
     auth: { clientId: CLIENT_ID, authority: "https://login.microsoftonline.com/common", redirectUri: location.origin + location.pathname },
     // Remembered on this phone, so you stay signed in between visits. Sign out with ⎋ to forget it.
@@ -87,12 +104,12 @@ function showSignedIn(on) {
 let needsSignIn = false;
 async function token() {
   try {
-    const t = (await client.acquireTokenSilent({ scopes: SCOPES, account })).accessToken;
+    const t = window.NativeAuth ? await NativeAuth.getToken() : (await client.acquireTokenSilent({ scopes: SCOPES, account })).accessToken;
     if (needsSignIn) { needsSignIn = false; showReconnect(false); }
     return t;
   } catch (e) {
     const code = String((e && (e.errorCode || e.name)) || "") + " " + String((e && e.message) || "");
-    if (/interaction|login_required|consent_required|no_tokens|no_account|monitor_window_timeout|invalid_grant|block_token/i.test(code)) {
+    if ((e && e.code === "signin") || /interaction|login_required|consent_required|no_tokens|no_account|monitor_window_timeout|invalid_grant|block_token/i.test(code)) {
       // Microsoft wants a quick check. Don't jump away: keep showing your copy and offer a one-tap Reconnect.
       needsSignIn = true; showReconnect(true);
       const err = new Error("Tap Reconnect to sync with OneDrive. Your changes are kept on this phone."); err.code = "signin"; throw err;
@@ -103,6 +120,7 @@ async function token() {
 function showReconnect(on) { const r = $("reconnect"); if (r) r.classList.toggle("hidden", !on); }
 function reconnect() {
   setStatus("Reconnecting…");
+  if (window.NativeAuth) { NativeAuth.signIn(account && account.username).catch(e => setStatus(e.message, true)); return; }
   client.acquireTokenRedirect({ scopes: SCOPES, account, loginHint: account && account.username });
 }
 
@@ -577,6 +595,7 @@ function gToken() {
   catch { return null; }
 }
 function gConnect() {
+  if (window.NativeAuth) { toast("Google Calendar can't connect inside the app yet. Your work calendar still shows here."); return; }
   const id = gClientId();
   if (!id) { toast("Add your Google client ID first (⋯ menu, Google Calendar)."); return; }
   const back = location.origin + location.pathname;
@@ -858,7 +877,11 @@ function openMenu() {
   if ($("mGOff")) $("mGOff").onclick = () => { gDisconnect(); openMenu(); };
   $("mRefresh").onclick = () => { closeSheet(); reload(); };
   card.querySelectorAll(".seg button").forEach(b => b.onclick = () => { localStorage.setItem(keys[b.dataset.kind], b.dataset.k); applyTheme(); openMenu(); });
-  $("mSignout").onclick = () => { closeSheet(); client.logoutRedirect({ account }); };
+  $("mSignout").onclick = () => {
+    closeSheet();
+    if (window.NativeAuth) { NativeAuth.signOut(); account = null; try { localStorage.removeItem("focus-known"); } catch { /* */ } showSignedIn(false); return; }
+    client.logoutRedirect({ account });
+  };
   $("mExport").onclick = openExport;
   $("mClose").onclick = closeSheet;
   openSheet();
@@ -936,6 +959,28 @@ function setTab(to, first) {
   if (!first) window.scrollTo(0, 0);
 }
 document.querySelectorAll("#bnav button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+/** Swipe sideways to move between the tabs, in the bar's order (Calendar, Tasks, Personal, Training). */
+(function swipes() {
+  let x0 = null, y0 = 0, t0 = 0;
+  const overlayOpen = () => !$("sheet").classList.contains("hidden") || [...document.querySelectorAll(".trp, .trr, .trs")].some(e => !e.classList.contains("hidden") && e.getClientRects().length > 0);
+  const scrollsSideways = el => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; };
+  document.addEventListener("touchstart", e => {
+    x0 = null;
+    if (e.touches.length !== 1 || overlayOpen() || $("bnav").classList.contains("hidden")) return;
+    const tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || scrollsSideways(e.target)) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - t0 > 700) return;
+    const order = [...document.querySelectorAll("#bnav button")].map(b => b.dataset.tab);
+    const next = order[order.indexOf(tab) + (dx < 0 ? 1 : -1)];
+    if (next) setTab(next);
+  }, { passive: true });
+})();
 // Opening: the right title and look from the start.
 document.querySelector("header h1").textContent = tab === "calendar" ? "Calendar" : mode === "personal" ? "Personal" : "Tasks";
 applyTheme();
@@ -1028,12 +1073,13 @@ function printGroups(title, groups) {
   let area = $("printArea");
   if (!area) { area = document.createElement("div"); area.id = "printArea"; document.body.appendChild(area); }
   area.innerHTML = html;
+  if (window.NativeAuth) { toast("Printing works in the web version (open Focus Tasks in Chrome)."); return; }
   setTimeout(() => window.print(), 150); // let the logo load first
 }
 
 // ---------- Wiring up ----------
 
-$("signin").onclick = () => client.loginRedirect({ scopes: SCOPES });
+$("signin").onclick = () => window.NativeAuth ? NativeAuth.signIn().catch(e => setStatus(e.message, true)) : client.loginRedirect({ scopes: SCOPES });
 $("menuBtn").onclick = openMenu;
 $("projectsBtn").onclick = openProjects;
 // Back from Google's sign-in: open the calendar again.

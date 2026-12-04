@@ -1,9 +1,9 @@
 // Focus Tasks: the small helper that lets your phone install the page as an app.
 // It only handles the page's own files (always fetching the newest copy, with the last copy
 // as a fallback when you're offline). It never touches sign-in or your OneDrive data.
-const CACHE = "focus-tasks-v17";
-const FILES = ["./", "index.html", "boot.js?v=17", "app.js?v=17", "logic.js?v=17", "config.js?v=17", "msal-browser.min.js?v=17", "manifest.json", "icon-192.png", "icon-512.png",
-  "training.css?v=17", "training-data.js?v=17", "training-reader.js?v=17", "training-ui.js?v=17",
+const CACHE = "focus-tasks-v18";
+const FILES = ["./", "index.html", "boot.js?v=18", "native.js?v=18", "app.js?v=18", "logic.js?v=18", "config.js?v=18", "msal-browser.min.js?v=18", "manifest.json", "icon-192.png", "icon-512.png",
+  "training.css?v=18", "training-data.js?v=18", "training-reader.js?v=18", "training-ui.js?v=18",
   "fonts/literata-latin-wght-normal.woff2", "fonts/literata-latin-wght-italic.woff2", "fonts/literata-latin-ext-wght-normal.woff2", "fonts/literata-latin-ext-wght-italic.woff2",
   "fonts/literata-greek-wght-normal.woff2", "fonts/literata-greek-wght-italic.woff2", "fonts/source-serif-4-latin-wght-normal.woff2", "fonts/source-serif-4-latin-wght-italic.woff2",
   "fonts/source-serif-4-greek-wght-normal.woff2", "fonts/source-serif-4-greek-wght-italic.woff2", "fonts/atkinson-hyperlegible-latin-400-normal.woff2",

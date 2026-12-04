@@ -21,7 +21,7 @@
 <meta name="apple-mobile-web-app-title" content="Tasks">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="training.css?v=17" integrity="sha384-XZjrnuE/teom0gnLUJJ+2x91wJxaEzgpTF2SawnxMGAWGFIVBEYL5XFXVOiJ5bmk">
+<link rel="stylesheet" href="training.css?v=18" integrity="sha384-XZjrnuE/teom0gnLUJJ+2x91wJxaEzgpTF2SawnxMGAWGFIVBEYL5XFXVOiJ5bmk">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Focus Tasks</title>
@@ -283,24 +283,25 @@
   <button type="button" class="fabproj" id="projectsBtn" aria-label="Projects"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5c0-1.1.9-2 2-2h4l2 2h7c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2h-13c-1.1 0-2-.9-2-2z"/></svg></button>
   <button type="button" class="fabplus" id="addBtn" aria-label="Add a task">+</button>
 </div>
-<!-- The bottom bar: Tasks, Personal, Training, Calendar -->
+<!-- The bottom bar: Calendar, Tasks, Personal, Training (swipe sideways to move between them) -->
 <nav class="bnav hidden" id="bnav" aria-label="Pages">
+  <button type="button" data-tab="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Calendar</span></button>
   <button type="button" data-tab="main"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg><span>Tasks</span></button>
   <button type="button" data-tab="personal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg><span>Personal</span></button>
   <button type="button" data-tab="training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5c-.8 0-1.5.7-1.5 1.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5.7 1.5 1.5z"/></svg><span>Training</span></button>
-  <button type="button" data-tab="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Calendar</span></button>
 </nav>
 <div class="ptr hidden" id="ptr">Release to refresh</div>
 
 <div class="sheet hidden" id="sheet"><div class="card" id="sheetCard"></div></div>
 
-<script src="boot.js?v=17" integrity="sha384-lKqWD00DrGGcFGryduOO4BTStOmI86gnEVyi243+ko2P7QAowV46UTIUxjsHvYde"></script>
-<script src="msal-browser.min.js?v=17" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
-<script src="config.js?v=17"></script>
-<script src="logic.js?v=17" integrity="sha384-gbWf4y28NKLsc6JWbc0e16W5wHOidj3v+meS+gL08JZHjEmqksM3VnCr+oU8cPXK"></script>
-<script src="app.js?v=17" integrity="sha384-qrueBk44o8+jlfw3x2aBKY2NZ/AFcagvtVLnpvP4DJm961rdqY/RWzEh/D4BlYqn"></script>
-<script src="training-data.js?v=17" integrity="sha384-RtXBjXjxSJmal+kyPULNRS6uHqwPPDzUiJ6SU0xPhJg9XAwVaqJNfwiWh4lp3QQ5"></script>
-<script src="training-reader.js?v=17" integrity="sha384-n1cQfi8O8BlsYWkgC11uRvsu4+XRz0Vu5LOUg65gEJOdcG+4ZxLEzQNbPPmGYN08"></script>
-<script src="training-ui.js?v=17" integrity="sha384-/1Tsges6EgZki6DsAWMCosOdxUDBxcX6Ay1nx3tMCht6eBrapHVdq+swbnq2T3Sl"></script>
+<script src="boot.js?v=18" integrity="sha384-lKqWD00DrGGcFGryduOO4BTStOmI86gnEVyi243+ko2P7QAowV46UTIUxjsHvYde"></script>
+<script src="msal-browser.min.js?v=18" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
+<script src="config.js?v=18"></script>
+<script src="logic.js?v=18" integrity="sha384-gbWf4y28NKLsc6JWbc0e16W5wHOidj3v+meS+gL08JZHjEmqksM3VnCr+oU8cPXK"></script>
+<script src="native.js?v=18" integrity="sha384-OxqzopWRwQsmm+NxjKz3hTfto/JgKhpjYVepbasC5XPxb6ctJkMgw665csgOCosa"></script>
+<script src="app.js?v=18" integrity="sha384-nXcPyHJTmbcrW5w/eR087xSFHJSldhAMo9kj57QocfYHTWM9a6m+54DkM66TWPsR"></script>
+<script src="training-data.js?v=18" integrity="sha384-RtXBjXjxSJmal+kyPULNRS6uHqwPPDzUiJ6SU0xPhJg9XAwVaqJNfwiWh4lp3QQ5"></script>
+<script src="training-reader.js?v=18" integrity="sha384-n1cQfi8O8BlsYWkgC11uRvsu4+XRz0Vu5LOUg65gEJOdcG+4ZxLEzQNbPPmGYN08"></script>
+<script src="training-ui.js?v=18" integrity="sha384-/1Tsges6EgZki6DsAWMCosOdxUDBxcX6Ay1nx3tMCht6eBrapHVdq+swbnq2T3Sl"></script>
 </body>
 </html>
