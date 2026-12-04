@@ -12,7 +12,18 @@ const FILESETS = {
   main: ["task-bin.json", "resolved-tasks.json", "projects.json", "task-removed.json"],
   personal: ["personal-tasks.json", "personal-finished.json", "personal-projects.json", "personal-removed.json"]
 };
-let mode = "personal"; // Focus opens on Personal; swipe left for Tasks
+/** Where Focus opens (⋯ → Opens to): a tab, and for Tasks or Personal a view. "last" = where you left off. */
+const OPEN_TABS = [["main", "Tasks"], ["personal", "Personal"], ["training", "Training"], ["calendar", "Calendar"], ["last", "Last used"]];
+const OPEN_VIEWS = [["all", "All"], ["today", "Today"], ["upcoming", "Upcoming"], ["undated", "Undated"], ["done", "Done"], ["byproject", "By project"]];
+const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+function openingTab() {
+  const t = lsGet("focus-open-tab", "personal");
+  if (t === "last") { const l = lsGet("focus-last-tab", "personal"); return OPEN_TABS.some(x => x[0] === l && l !== "last") ? l : "personal"; }
+  return OPEN_TABS.some(x => x[0] === t) ? t : "personal";
+}
+let tab = openingTab();
+let mode = tab === "main" ? "main" : tab === "personal" ? "personal" : (lsGet("focus-last-side", "personal") === "main" ? "main" : "personal");
 const files = () => FILESETS[mode];
 // Read only: the calendar Focus shares, and day plans (for the calendar view).
 const READ_ONLY = name => name === "calendar-share.json" || /^plans\/\d{4}-\d{2}-\d{2}\.json$/.test(name);
@@ -29,8 +40,13 @@ const $ = id => document.getElementById(id);
 let client, account;
 let bin = [], resolved = [], projects = [];
 /** What a page opens on: All, unless you chose Today in the ⋯ menu ("personal" or "main"). */
-const openingView = m => localStorage.getItem("focus-open-" + m) === "today" ? "today" : "all";
-let view = openingView("personal"), chip = "all", search = "", busy = false;
+const validView = v => OPEN_VIEWS.some(x => x[0] === v);
+function openingView(m) {
+  const v = lsGet("focus-open-" + m, "all");
+  if (lsGet("focus-open-tab", "personal") === "last") { const l = lsGet("focus-last-view-" + m, v); return validView(l) ? l : "all"; }
+  return validView(v) ? v : "all";
+}
+let view = openingView(mode), chip = "all", search = "", busy = false;
 let filtersOpen = false;
 
 const today = () => startOfDay(new Date());
@@ -65,7 +81,8 @@ function showSignedIn(on) {
   $("signedOut").classList.toggle("hidden", on);
   $("app").classList.toggle("hidden", !on);
   $("addbar").classList.toggle("hidden", !on);
-  ["menuBtn", "projectsBtn", "calBtn"].forEach(id => $(id).classList.toggle("hidden", !on));
+  ["menuBtn", "projectsBtn", "bnav"].forEach(id => $(id).classList.toggle("hidden", !on));
+  if (on) setTab(tab, true);
 }
 let needsSignIn = false;
 async function token() {
@@ -250,11 +267,8 @@ function isToday(t) { const d = today(); return isPlannedToday(t, d) || isDueTod
 
 function render() {
   const d = today();
-  const monday = addDays(d, -((d.getDay() + 6) % 7));
-  const doneToday = resolved.filter(r => (parseDate(r.ResolvedAt) || 0) >= d).length;
-  const doneWeek = resolved.filter(r => (parseDate(r.ResolvedAt) || 0) >= monday).length;
-  $("stats").innerHTML = `<b>${doneToday}</b> done today, <b>${doneWeek}</b> this week, <b>${bin.length}</b> to do`;
-  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+  if (!view.startsWith("project:")) lsSet("focus-last-view-" + mode, view);
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view || (view === "byproject" && b.dataset.view === "all"))));
   renderChips();
   const list = $("list"); list.innerHTML = "";
 
@@ -263,6 +277,7 @@ function render() {
   const tasks = bin.filter(t => view === "upcoming" || !isSnoozed(t, d)).filter(visible);
   if (view === "upcoming") return renderUpcoming(list, tasks);
   if (view.startsWith("project:")) return renderProject(list, tasks, view.slice(8));
+  if (view === "byproject") return renderByProject(list, tasks);
   const shown = sortTasks(view === "today" ? tasks.filter(isToday) : view === "undated" ? tasks.filter(isUndated) : tasks, d);
   if (!shown.length) {
     list.innerHTML = `<p class="empty">${view === "today"
@@ -289,14 +304,29 @@ function renderProject(list, tasks, id) {
     const ul = document.createElement("ul"); items.forEach(t => ul.append(row(t))); list.append(ul);
   }
 }
+/** Every task, grouped under its project (in your project order), then tasks with no project. */
+function renderByProject(list, tasks) {
+  const d = today();
+  $("projectTitle").textContent = "By project";
+  $("projectBar").classList.remove("hidden");
+  const groups = [...projects.map(p => [p, tasks.filter(t => t.Project === p.Id)]),
+                  [null, tasks.filter(t => !t.Project || !projectById(t.Project))]].filter(g => g[1].length);
+  if (!groups.length) { list.innerHTML = `<p class="empty">No tasks here.</p>`; return; }
+  for (const [p, items] of groups) {
+    const h = document.createElement("h2");
+    h.innerHTML = p ? `<span class="dot" style="background:${esc(p.Color)}"></span>${esc(p.Name)}` : "No project";
+    list.append(h);
+    const ul = document.createElement("ul"); sortTasks(items, d).forEach(t => ul.append(row(t))); list.append(ul);
+  }
+}
 function openProjects() {
   const counts = id => bin.filter(t => t.Project === id).length;
   const card = $("sheetCard");
   card.innerHTML = `<h3 style="margin:4px 0 10px">Projects</h3>` + (projects.length
-    ? `<ul>${projects.map(p => `<li class="menurow" data-id="${esc(p.Id)}"><span class="dot" style="background:${esc(p.Color)}"></span>${esc(p.Name)}<span class="count">${counts(p.Id)}</span></li>`).join("")}</ul>`
+    ? `<ul><li class="menurow" data-id="*"><b>All, by project</b><span class="count">${bin.length}</span></li>${projects.map(p => `<li class="menurow" data-id="${esc(p.Id)}"><span class="dot" style="background:${esc(p.Color)}"></span>${esc(p.Name)}<span class="count">${counts(p.Id)}</span></li>`).join("")}</ul>`
     : `<p class="empty">No projects yet. Type #Name when adding a task to create one.</p>`) +
     `<div class="sheetbar"><span></span><button type="button" id="pClose">Close</button></div>`;
-  card.querySelectorAll(".menurow").forEach(li => li.onclick = () => { view = "project:" + li.dataset.id; chip = "all"; closeSheet(); render(); });
+  card.querySelectorAll(".menurow").forEach(li => li.onclick = () => { view = li.dataset.id === "*" ? "byproject" : "project:" + li.dataset.id; chip = "all"; closeSheet(); render(); });
   $("pClose").onclick = closeSheet;
   openSheet();
 }
@@ -308,8 +338,6 @@ function renderChips() {
   if (!chips.some(c => c[0] === chip)) chip = "all";
   $("chips").classList.toggle("hidden", view === "done");
   document.body.classList.toggle("filters-open", filtersOpen);
-  $("filterDot").classList.toggle("hidden", chip === "all");
-  $("calDate").textContent = new Date().toLocaleDateString([], { weekday: "short", day: "numeric" });
   $("chips").innerHTML = chips.map(([k, l]) => `<button data-chip="${esc(k)}" aria-pressed="${k === chip}">${l}</button>`).join("");
   $("chips").querySelectorAll("button").forEach(b => b.onclick = () => { chip = b.dataset.chip; render(); });
 }
@@ -598,6 +626,8 @@ function gBody(f) {
 // ---------- The calendar: Day and Month ----------
 
 let calDay = null, calMonth = null;
+/** The Calendar tab shows Work (shared by Focus on your computer) or Personal (Google). Remembered; starts on the side you came from. */
+const calSide = () => { const v = lsGet("focus-cal-side", ""); return v === "main" || v === "personal" ? v : mode; };
 const calKind = () => localStorage.getItem("focus-cal-kind") === "month" ? "month" : "day";
 const timeText = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -641,18 +671,20 @@ function dayHtml(items, day, editable) {
 async function openCalendar(day, kind) {
   if (kind) localStorage.setItem("focus-cal-kind", kind);
   calDay = startOfDay(day || calDay || new Date());
-  const personal = mode === "personal", month = calKind() === "month";
+  const personal = calSide() === "personal", month = calKind() === "month";
   if (month) calMonth = new Date(calDay.getFullYear(), calDay.getMonth(), 1);
-  const card = $("sheetCard");
+  const card = $("calPage");
   const title = month ? calMonth.toLocaleDateString([], { month: "long", year: "numeric" })
                       : sameDay(calDay, today()) ? "Today" : calDay.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
-  card.innerHTML = `<div class="seg" style="margin-bottom:10px"><button type="button" id="cDay" aria-pressed="${!month}">Day</button><button type="button" id="cMonth" aria-pressed="${month}">Month</button></div>
+  card.innerHTML = `<div class="tabs"><button type="button" id="cWork" aria-pressed="${!personal}">Work</button><button type="button" id="cPers" aria-pressed="${personal}">Personal</button></div>
+    <div class="seg" style="margin:8px 0 10px"><button type="button" id="cDay" aria-pressed="${!month}">Day</button><button type="button" id="cMonth" aria-pressed="${month}">Month</button></div>
     <div class="calhead"><button type="button" class="icon" id="cPrev" aria-label="Previous">‹</button><b>${esc(title)}</b><button type="button" class="icon" id="cNext" aria-label="Next">›</button></div>
     <div class="calbar"><button type="button" id="cToday">Today</button>
       ${personal ? (month ? "" : `<button type="button" id="cAdd">+ Event</button>`) : (month ? "" : `<label class="switch"><input type="checkbox" id="cPlan" ${calShowPlan() ? "checked" : ""}> Show my plan</label>`)}</div>
     <div id="cList" class="callist"><p class="empty">Loading...</p></div>
-    <div class="hint" id="cNote"></div>
-    <div class="sheetbar"><span></span><button type="button" id="cClose">Close</button></div>`;
+    <div class="hint" id="cNote"></div>`;
+  $("cWork").onclick = () => { lsSet("focus-cal-side", "main"); openCalendar(calDay); };
+  $("cPers").onclick = () => { lsSet("focus-cal-side", "personal"); openCalendar(calDay); };
   $("cDay").onclick = () => openCalendar(calDay, "day");
   $("cMonth").onclick = () => openCalendar(calDay, "month");
   $("cPrev").onclick = () => openCalendar(month ? new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1) : addDays(calDay, -1));
@@ -660,10 +692,8 @@ async function openCalendar(day, kind) {
   $("cToday").onclick = () => openCalendar(new Date());
   if ($("cPlan")) $("cPlan").onchange = e => { localStorage.setItem("focus-cal-plan", e.target.checked ? "on" : "off"); openCalendar(calDay); };
   if ($("cAdd")) $("cAdd").onclick = () => editEvent(null, calDay);
-  $("cClose").onclick = closeSheet;
-  openSheet();
-  const shown = calDay, shownKind = calKind();
-  const still = () => shown === calDay && shownKind === calKind() && !$("sheet").classList.contains("hidden");
+  const shown = calDay, shownKind = calKind(), shownSide = calSide();
+  const still = () => shown === calDay && shownKind === calKind() && shownSide === calSide() && tab === "calendar";
   try {
     if (month) {
       // Six weeks from the Monday before the 1st, each day marked with dots for its events.
@@ -719,7 +749,7 @@ function editEvent(ev, day) {
     <div class="sheetbar">${ev ? `<button type="button" id="eDelete">Delete</button>` : "<span></span>"}<span><button type="button" id="eCancel">Cancel</button> <button type="button" class="primary" id="eSave">Save</button></span></div>`;
   const times = () => $("eTimes").classList.toggle("hidden", $("eAll").checked);
   times(); $("eAll").onchange = times;
-  $("eCancel").onclick = () => openCalendar(day, "day");
+  $("eCancel").onclick = closeSheet;
   $("eSave").onclick = async () => {
     const f = { title: $("eTitle").value.trim() || "(No title)", date: $("eDate").value, allDay: $("eAll").checked, from: $("eFrom").value, to: $("eTo").value };
     if (!f.date || (!f.allDay && f.to <= f.from)) { toast("Check the day and times."); return; }
@@ -727,14 +757,15 @@ function editEvent(ev, day) {
       if (ev) await gFetch("/events/" + encodeURIComponent(ev.id), { method: "PATCH", body: JSON.stringify(gBody(f)) });
       else await gFetch("/events", { method: "POST", body: JSON.stringify(gBody(f)) });
       toast(ev ? "Event changed" : "Event added");
-      openCalendar(parseYmd(f.date), "day");
+      closeSheet(); openCalendar(parseYmd(f.date), "day");
     } catch (e) { toast(e.message); }
   };
   if ($("eDelete")) $("eDelete").onclick = async () => {
     if (!confirm("Delete this event from your Google calendar?")) return;
-    try { await gFetch("/events/" + encodeURIComponent(ev.id), { method: "DELETE" }); toast("Event deleted"); openCalendar(day, "day"); }
+    try { await gFetch("/events/" + encodeURIComponent(ev.id), { method: "DELETE" }); toast("Event deleted"); closeSheet(); openCalendar(day, "day"); }
     catch (e) { toast(e.message); }
   };
+  openSheet();
   $("eTitle").focus();
 }
 
@@ -769,10 +800,14 @@ function applyTheme() {
 }
 darkMode.addEventListener("change", applyTheme);
 /** Size: scales the whole app (text, buttons, spacing), like an app's display size setting. */
-const SCALES = [["0.9", "Small"], ["1", "Normal"], ["1.15", "Large"], ["1.3", "Larger"], ["1.5", "Largest"]];
-function currentScale() { const v = localStorage.getItem("focus-scale") || "1"; return SCALES.some(([k]) => k === v) ? v : "1"; }
+/** Text size: a slider from 80% to 160% in 2% steps (older Small/Large choices carry over). */
+const SCALE_MIN = 0.8, SCALE_MAX = 1.6;
+function currentScale() {
+  const v = parseFloat(lsGet("focus-scale", "1"));
+  return isFinite(v) ? Math.min(SCALE_MAX, Math.max(SCALE_MIN, Math.round(v * 50) / 50)) : 1;
+}
 function applyScale() {
-  const v = parseFloat(currentScale());
+  const v = currentScale();
   document.documentElement.style.zoom = v === 1 ? "" : String(v);
   document.documentElement.style.setProperty("--app-scale", String(v));
   window.dispatchEvent(new Event("resize"));
@@ -785,14 +820,23 @@ function openMenu() {
   const pAccent = localStorage.getItem("focus-paccent") || "green";
   const seg = (items, current, kind) => `<div class="seg">${items.map(([k, n]) => `<button type="button" data-kind="${kind}" data-k="${k}" aria-pressed="${k === current}">${n}</button>`).join("")}</div>`;
   const card = $("sheetCard");
-  card.innerHTML = `<label>Size</label>${seg(SCALES, currentScale(), "scale")}
+  const pct = Math.round(currentScale() * 100);
+  const chipsRow = (items, current, kind) => `<div class="chips" style="flex-wrap:wrap">${items.map(([k, n]) => `<button type="button" data-kind="${kind}" data-k="${k}" aria-pressed="${k === current}">${n}</button>`).join("")}</div>`;
+  const openTab = lsGet("focus-open-tab", "personal");
+  const openSide = openTab === "main" || openTab === "personal" ? openTab : null;
+  card.innerHTML = `<label>Text size</label>
+    <div class="scaleRow"><span style="font-size:12px">A</span><input type="range" id="mScale" min="${SCALE_MIN * 100}" max="${SCALE_MAX * 100}" step="2" value="${pct}" aria-label="Text size"><span style="font-size:20px">A</span><b id="mScaleVal">${pct}%</b></div>
+    <div class="scalePrev">Update ACH form for website</div>
     <div class="hint">Makes text, buttons and spacing bigger or smaller everywhere, Training included.</div>
+    <label style="margin-top:14px">Opens to</label>${chipsRow(OPEN_TABS, openTab, "opentab")}
+    ${openSide ? chipsRow(OPEN_VIEWS, lsGet("focus-open-" + openSide, "all"), "openview") : ""}
+    <div class="hint">${openTab === "last" ? "Focus opens where you left off." : `Focus opens on <b>${esc(OPEN_TABS.find(x => x[0] === openTab)[1])}${openSide ? " · " + esc((OPEN_VIEWS.find(x => x[0] === lsGet("focus-open-" + openSide, "all")) || OPEN_VIEWS[0])[1]) : ""}</b>.`}</div>
+    <label style="margin-top:14px">Filters</label>
+    <button type="button" id="mFilters" style="width:100%">${filtersOpen ? "Hide filter chips" : "Show filter chips"}${chip !== "all" ? " (one is on)" : ""}</button>
     <label style="margin-top:14px">Theme</label>${seg(THEMES, mainTheme, "theme")}
     <label style="margin-top:14px">Personal page</label>${seg(THEMES, pTheme, "ptheme")}
     <div class="seg" style="margin-top:6px">${ACCENTS.map(([k, n, light]) => `<button type="button" data-kind="paccent" data-k="${k}" aria-pressed="${k === pAccent}"><span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:${light};margin-right:5px"></span>${n}</button>`).join("")}</div>
-    <div class="hint">Light or dark follows your phone. Swipe left for Tasks, right for Personal.</div>
-    <label style="margin-top:14px">Personal opens on</label>${seg([["all", "All"], ["today", "Today"]], openingView("personal"), "openpersonal")}
-    <label style="margin-top:10px">Tasks opens on</label>${seg([["all", "All"], ["today", "Today"]], openingView("main"), "openmain")}
+    <div class="hint">Light or dark follows your phone.</div>
     <label style="margin-top:14px">Google Calendar (Personal's calendar)</label>
     <input id="mGClient" placeholder="Google client ID (see SETUP.md)" value="${esc(gClientId())}" autocomplete="off">
     <input id="mGCal" placeholder="Calendar ID (leave as primary for your main calendar)" value="${esc(gCalendarId())}" autocomplete="off" style="margin-top:6px">
@@ -801,13 +845,19 @@ function openMenu() {
     <button type="button" id="mRefresh" style="width:100%;margin-top:12px">Refresh now</button>
     <button type="button" id="mExport" style="width:100%;margin-top:12px">Export or print a list</button>
     <div class="sheetbar"><button type="button" id="mSignout">Sign out</button><button type="button" id="mClose">Close</button></div>`;
-  const keys = { scale: "focus-scale", theme: "focus-theme", ptheme: "focus-ptheme", paccent: "focus-paccent", openpersonal: "focus-open-personal", openmain: "focus-open-main" };
+  const keys = { theme: "focus-theme", ptheme: "focus-ptheme", paccent: "focus-paccent", opentab: "focus-open-tab" };
+  $("mScale").oninput = e => { lsSet("focus-scale", String(e.target.value / 100)); $("mScaleVal").textContent = e.target.value + "%"; applyScale(); };
+  $("mFilters").onclick = () => { filtersOpen = !filtersOpen; if (!filtersOpen) chip = "all"; closeSheet(); render(); };
+  card.querySelectorAll(".chips button").forEach(b => b.onclick = () => {
+    if (b.dataset.kind === "openview") lsSet("focus-open-" + openSide, b.dataset.k); else lsSet(keys[b.dataset.kind], b.dataset.k);
+    openMenu();
+  });
   const saveGoogle = () => { localStorage.setItem("focus-google-client", $("mGClient").value.trim()); localStorage.setItem("focus-google-calendar", $("mGCal").value.trim() || "primary"); };
   $("mGClient").onchange = saveGoogle; $("mGCal").onchange = saveGoogle;
   $("mGConnect").onclick = () => { saveGoogle(); gConnect(); };
   if ($("mGOff")) $("mGOff").onclick = () => { gDisconnect(); openMenu(); };
   $("mRefresh").onclick = () => { closeSheet(); reload(); };
-  card.querySelectorAll(".seg button").forEach(b => b.onclick = () => { localStorage.setItem(keys[b.dataset.kind], b.dataset.k); applyTheme(); applyScale(); openMenu(); });
+  card.querySelectorAll(".seg button").forEach(b => b.onclick = () => { localStorage.setItem(keys[b.dataset.kind], b.dataset.k); applyTheme(); openMenu(); });
   $("mSignout").onclick = () => { closeSheet(); client.logoutRedirect({ account }); };
   $("mExport").onclick = openExport;
   $("mClose").onclick = closeSheet;
@@ -861,32 +911,33 @@ function switchPage(to) {
   chip = "all"; search = "";
   if ($("search")) { $("search").value = ""; $("search").classList.add("hidden"); }
   document.querySelector("header h1").textContent = mode === "personal" ? "Personal" : "Tasks";
-  document.querySelectorAll("#pageDots span").forEach((s, i) => s.classList.toggle("on", (i === 0) === (mode === "personal")));
   applyTheme();
   if (!showState()) render();
   reload();
 }
-(function swipes() {
-  let x0 = null, y0 = null, t0 = 0;
-  document.addEventListener("touchstart", e => {
-    if (!$("sheet").classList.contains("hidden") || e.touches.length !== 1) { x0 = null; return; }
-    const tag = (e.target.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea") { x0 = null; return; }
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
-  }, { passive: true });
-  document.addEventListener("touchend", e => {
-    if (x0 === null) return;
-    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
-    x0 = null;
-    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - t0 > 700) return;
-    // Personal is on the left, Tasks on the right: swipe left to go to Tasks, right to come back.
-    if (dx < 0 && mode === "personal") switchPage("main");
-    else if (dx > 0 && mode === "main") switchPage("personal");
-  }, { passive: true });
-  document.querySelectorAll("#pageDots span").forEach((s, i) => s.onclick = () => switchPage(i === 0 ? "personal" : "main"));
-})();
-// Opening on Personal: its title, entry bar and look from the start.
-document.querySelector("header h1").textContent = "Personal";
+/** The bottom bar: Tasks, Personal, Training, Calendar. */
+function setTab(to, first) {
+  if (to === "training" && !(window.T && T.showTrainingTab)) {
+    // Training's scripts load just after this one: open it as soon as they're in.
+    if (document.readyState !== "complete") { tab = "training"; window.addEventListener("load", () => setTab("training", true), { once: true }); return; }
+    to = mode;
+  }
+  const was = tab; tab = to;
+  if (!first) lsSet("focus-last-tab", to);
+  if (!first && (to === "main" || to === "personal")) lsSet("focus-last-side", to);
+  document.querySelectorAll("#bnav button").forEach(b => b.dataset.tab === to ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  document.body.classList.toggle("tab-calendar", to === "calendar");
+  $("calPage").classList.toggle("hidden", to !== "calendar");
+  if (to !== "training" && window.T && T.hideTrainingTab) T.hideTrainingTab();
+  const h1 = document.querySelector("header h1");
+  if (to === "main" || to === "personal") { h1.textContent = to === "personal" ? "Personal" : "Tasks"; if (to !== mode) switchPage(to); else if (!first && was === to) { view = "all"; render(); } }
+  else if (to === "calendar") { h1.textContent = "Calendar"; openCalendar(first ? new Date() : calDay || new Date()); }
+  else T.showTrainingTab();
+  if (!first) window.scrollTo(0, 0);
+}
+document.querySelectorAll("#bnav button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+// Opening: the right title and look from the start.
+document.querySelector("header h1").textContent = tab === "calendar" ? "Calendar" : mode === "personal" ? "Personal" : "Tasks";
 applyTheme();
 
 // ---------- Export and print (the same lists as on the computer) ----------
@@ -985,13 +1036,11 @@ function printGroups(title, groups) {
 $("signin").onclick = () => client.loginRedirect({ scopes: SCOPES });
 $("menuBtn").onclick = openMenu;
 $("projectsBtn").onclick = openProjects;
-$("calBtn").onclick = () => openCalendar(new Date());
-// Back from Google's sign-in: open the calendar again once the app is ready.
-if (sessionStorage.getItem("focus-open-calendar")) { sessionStorage.removeItem("focus-open-calendar"); setTimeout(() => openCalendar(new Date()), 900); }
+// Back from Google's sign-in: open the calendar again.
+if (sessionStorage.getItem("focus-open-calendar")) { sessionStorage.removeItem("focus-open-calendar"); tab = "calendar"; }
 $("projectBack").onclick = () => { view = "all"; render(); };
 $("sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
 $("addBtn").onclick = openAdd;
-$("filterBtn").onclick = () => { filtersOpen = !filtersOpen; if (!filtersOpen) chip = "all"; render(); };
 $("searchBtn").onclick = () => {
   const box = $("search"); box.classList.toggle("hidden");
   if (!box.classList.contains("hidden")) box.focus(); else { search = ""; box.value = ""; render(); }

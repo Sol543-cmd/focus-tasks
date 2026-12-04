@@ -55,6 +55,25 @@
     openLayer(() => { root.classList.add("hidden"); document.body.classList.remove("tr-open"); document.documentElement.classList.remove("eink"); });
   }
   T.openTraining = openTraining;
+  // Training as a tab in the bottom bar: shown and hidden by the bar (no Back layer).
+  let asTab = false;
+  T.showTrainingTab = () => {
+    ensureRoot();
+    if (!started) { started = true; localStorage.setItem("focus-train-used", "1"); T.start(); }
+    else if (!asTab) T.sync();
+    asTab = true;
+    root.classList.remove("hidden");
+    document.body.classList.add("tr-open", "tr-tab");
+    document.documentElement.classList.toggle("eink", T.reader.isEink());
+    paintDash();
+  };
+  T.hideTrainingTab = () => {
+    if (!asTab || !root) return;
+    asTab = false;
+    root.classList.add("hidden");
+    document.body.classList.remove("tr-open", "tr-tab");
+    document.documentElement.classList.remove("eink");
+  };
 
   function paintSync() {
     const el = $("trSync");
@@ -912,24 +931,19 @@
     });
   }
 
-  // ---------- The Training button in the header (shown once you're signed in) ----------
+  // ---------- Starting Training in the background ----------
 
+  // Training opens from the bottom bar now. Once you've used it, start syncing it as soon as you're signed in.
   function addButton() {
     const menu = $("menuBtn");
-    if (!menu || $("trainBtn")) return;
-    const b = document.createElement("button");
-    b.className = "icon hidden"; b.id = "trainBtn"; b.setAttribute("aria-label", "Training");
-    b.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5c-.8 0-1.5.7-1.5 1.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5.7 1.5 1.5z"/></svg>`;
-    menu.before(b);
-    b.onclick = openTraining;
+    if (!menu) return;
     const mirror = () => {
       const on = !menu.classList.contains("hidden");
-      b.classList.toggle("hidden", !on);
       if (on && !started && localStorage.getItem("focus-train-used")) { ensureRoot(); started = true; T.start(); }
     };
     new MutationObserver(mirror).observe(menu, { attributes: true, attributeFilter: ["class"] });
     mirror();
-    if (location.hash === "#training") setTimeout(() => { if (!b.classList.contains("hidden")) openTraining(); }, 400);
+    if (location.hash === "#training") setTimeout(() => { if (!menu.classList.contains("hidden")) { const b = document.querySelector('#bnav [data-tab="training"]'); if (b) b.click(); } }, 400);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", addButton); else addButton();
 })();

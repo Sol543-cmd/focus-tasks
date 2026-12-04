@@ -21,7 +21,7 @@
 <meta name="apple-mobile-web-app-title" content="Tasks">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="training.css?v=16" integrity="sha384-XZjrnuE/teom0gnLUJJ+2x91wJxaEzgpTF2SawnxMGAWGFIVBEYL5XFXVOiJ5bmk">
+<link rel="stylesheet" href="training.css?v=17" integrity="sha384-XZjrnuE/teom0gnLUJJ+2x91wJxaEzgpTF2SawnxMGAWGFIVBEYL5XFXVOiJ5bmk">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Focus Tasks</title>
@@ -209,6 +209,34 @@
   .evrow { cursor: pointer; }
   .evform input { width: 100%; }
   .evform .two { display: flex; gap: 8px; } .evform .two > * { flex: 1; }
+
+  /* ---------- Bottom bar layout (v17) ---------- */
+  header { margin-bottom: 4px; }
+  header h1 { font-size: 28px; font-weight: 650; letter-spacing: -.01em; }
+  .tabs { margin-top: 0; }
+  main { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+  .bnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: flex; justify-content: space-around;
+          background: var(--bg); border-top: 1px solid var(--line);
+          padding: 5px max(8px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+  .bnav button { flex: 1; max-width: 120px; background: transparent; border: 0; border-radius: 0; padding: 2px 0; display: grid; justify-items: center; gap: 1px;
+                 color: var(--muted); font-size: 11.5px; }
+  .bnav svg { width: 24px; height: 24px; padding: 3px 14px; border-radius: 15px; box-sizing: content-box; }
+  .bnav button[aria-current="page"] { color: var(--accent); font-weight: 650; }
+  .bnav button[aria-current="page"] svg { background: var(--tint); }
+  .fab { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); flex-direction: column; align-items: center; gap: 12px; }
+  .fabproj { border: 1px solid var(--line); width: 42px; height: 42px; border-radius: 21px; padding: 0; display: grid; place-items: center;
+             background: var(--panel); color: var(--accent); box-shadow: 0 3px 10px rgba(0,0,0,.12); }
+  #calPage .calhead { margin-top: 4px; }
+  body.tab-calendar #app, body.tab-calendar .fab, body.tab-calendar #searchBtn { display: none !important; }
+  .tr { padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
+  body.tr-tab .tr-head [data-act=tasks] { display: none; }
+  body.tr-tab .tr-head h1 { font-size: 28px; }
+  .scaleRow { display: flex; align-items: center; gap: 10px; }
+  .scaleRow input { flex: 1; accent-color: var(--accent); padding: 0; border: 0; background: transparent; }
+  .scaleRow b { min-width: 48px; text-align: right; }
+  .scalePrev { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+  html.eink .bnav button[aria-current="page"] svg { background: transparent; }
+  html.eink .bnav button[aria-current="page"] { color: #000; text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -216,14 +244,11 @@
   <header>
     <div class="logo">✓</div>
     <h1>Tasks</h1>
-    <button class="datepill hidden" id="calBtn" aria-label="Calendar"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span id="calDate"></span></button>
     <span class="hspace"></span>
     <button class="icon" id="searchBtn" aria-label="Search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></button>
-    <button class="icon" id="filterBtn" aria-label="Filters"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="fdot hidden" id="filterDot"></span></button>
     <button class="icon hidden" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></svg></button>
   </header>
   <div class="reconnect hidden" id="reconnect" role="status"><span>OneDrive wants a quick sign-in check. Your changes are safe on this phone.</span><button type="button" id="reconnectBtn" class="primary">Reconnect</button></div>
-  <div class="dots" id="pageDots" aria-label="Pages: Personal and Tasks"><span class="on" role="button" aria-label="Personal"></span><span role="button" aria-label="Tasks"></span></div>
 
   <section id="boot" class="center">
     <p><b>Loading Focus...</b></p>
@@ -236,7 +261,6 @@
   </section>
 
   <section id="app" class="hidden">
-    <div class="stats" id="stats"></div>
     <div class="tabs" id="tabs">
       <button data-view="all" aria-pressed="true">All</button>
       <button data-view="today" aria-pressed="false">Today</button>
@@ -249,26 +273,34 @@
     <div class="chips" id="chips"></div>
     <div id="list"></div>
   </section>
+  <section id="calPage" class="hidden"></section>
 
   <p class="status" id="status"></p>
 </main>
 
 <!-- Bottom right: your projects, and + to add a task -->
 <div class="fab hidden" id="addbar">
-  <button type="button" class="fabpill" id="projectsBtn">Projects</button>
+  <button type="button" class="fabproj" id="projectsBtn" aria-label="Projects"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5c0-1.1.9-2 2-2h4l2 2h7c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2h-13c-1.1 0-2-.9-2-2z"/></svg></button>
   <button type="button" class="fabplus" id="addBtn" aria-label="Add a task">+</button>
 </div>
+<!-- The bottom bar: Tasks, Personal, Training, Calendar -->
+<nav class="bnav hidden" id="bnav" aria-label="Pages">
+  <button type="button" data-tab="main"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg><span>Tasks</span></button>
+  <button type="button" data-tab="personal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg><span>Personal</span></button>
+  <button type="button" data-tab="training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5c-.8 0-1.5.7-1.5 1.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5.7 1.5 1.5z"/></svg><span>Training</span></button>
+  <button type="button" data-tab="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Calendar</span></button>
+</nav>
 <div class="ptr hidden" id="ptr">Release to refresh</div>
 
 <div class="sheet hidden" id="sheet"><div class="card" id="sheetCard"></div></div>
 
-<script src="boot.js?v=16" integrity="sha384-lKqWD00DrGGcFGryduOO4BTStOmI86gnEVyi243+ko2P7QAowV46UTIUxjsHvYde"></script>
-<script src="msal-browser.min.js?v=16" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
-<script src="config.js?v=16"></script>
-<script src="logic.js?v=16" integrity="sha384-gbWf4y28NKLsc6JWbc0e16W5wHOidj3v+meS+gL08JZHjEmqksM3VnCr+oU8cPXK"></script>
-<script src="app.js?v=16" integrity="sha384-U/fsglx1mAyIgwVfwfoWfET88OfhbBE2FZZJZCaRaZGaBfDvvUQycDH459IPCn3U"></script>
-<script src="training-data.js?v=16" integrity="sha384-RtXBjXjxSJmal+kyPULNRS6uHqwPPDzUiJ6SU0xPhJg9XAwVaqJNfwiWh4lp3QQ5"></script>
-<script src="training-reader.js?v=16" integrity="sha384-n1cQfi8O8BlsYWkgC11uRvsu4+XRz0Vu5LOUg65gEJOdcG+4ZxLEzQNbPPmGYN08"></script>
-<script src="training-ui.js?v=16" integrity="sha384-OSIaNfJQlqraHvJ/dOVCXqKBdhT+HOJjgpwq2FfFkCef8CdvPgCVEVSvByNEGffa"></script>
+<script src="boot.js?v=17" integrity="sha384-lKqWD00DrGGcFGryduOO4BTStOmI86gnEVyi243+ko2P7QAowV46UTIUxjsHvYde"></script>
+<script src="msal-browser.min.js?v=17" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
+<script src="config.js?v=17"></script>
+<script src="logic.js?v=17" integrity="sha384-gbWf4y28NKLsc6JWbc0e16W5wHOidj3v+meS+gL08JZHjEmqksM3VnCr+oU8cPXK"></script>
+<script src="app.js?v=17" integrity="sha384-qrueBk44o8+jlfw3x2aBKY2NZ/AFcagvtVLnpvP4DJm961rdqY/RWzEh/D4BlYqn"></script>
+<script src="training-data.js?v=17" integrity="sha384-RtXBjXjxSJmal+kyPULNRS6uHqwPPDzUiJ6SU0xPhJg9XAwVaqJNfwiWh4lp3QQ5"></script>
+<script src="training-reader.js?v=17" integrity="sha384-n1cQfi8O8BlsYWkgC11uRvsu4+XRz0Vu5LOUg65gEJOdcG+4ZxLEzQNbPPmGYN08"></script>
+<script src="training-ui.js?v=17" integrity="sha384-/1Tsges6EgZki6DsAWMCosOdxUDBxcX6Ay1nx3tMCht6eBrapHVdq+swbnq2T3Sl"></script>
 </body>
 </html>
