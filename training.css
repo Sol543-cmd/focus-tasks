@@ -373,7 +373,13 @@ html.eink .trr-hlbar .sw { border: 2px solid #000; }
 .tr-prose h2 { font-size: 1.4em; } .tr-prose h3 { font-size: 1.18em; } .tr-prose h4 { font-size: 1.04em; }
 .tr-prose > :first-child { margin-top: 0; }
 .tr-prose sup { font-size: .62em; line-height: 0; }
-.tr-prose aside.tr-side { background: var(--rsurface); border-left: 3px solid var(--raccent); border-radius: 6px; padding: .7em .9em .1em; margin: 0 0 1em; font-size: .92em; break-inside: avoid-column; }
+/* A sidebar flows across pages like the rest of the text (its box continues on the next page), instead of being kept
+   whole, which older e-reader browsers can't do when it's taller than a page: they cut it off and misplace what follows. */
+.tr-prose aside.tr-side { background: var(--rsurface); border-left: 3px solid var(--raccent); border-radius: 6px; padding: .7em .9em .1em; margin: 0 0 1em; font-size: .92em;
+  break-inside: auto; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* No zoom inside the reader (see training-reader.js): the book's text size makes up for it. */
+html.tr-reading { zoom: 1 !important; }
+html.tr-reading .trr-aa { max-height: 72vh; }
 .tr-prose figure { margin: 0 0 1em; break-inside: avoid; text-align: center; }
 .tr-prose figure img { max-width: 100%; max-height: calc(var(--pageH, calc(70vh / var(--app-scale, 1))) * .8); height: auto; border-radius: 4px; }
 .tr-prose .tr-cap { font-size: .82em; color: var(--rmuted); text-align: center; }

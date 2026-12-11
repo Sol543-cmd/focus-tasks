@@ -22,6 +22,11 @@
     || matchMedia("(update: slow)").matches || matchMedia("(monochrome)").matches;
   const isEink = () => P.eink === "on" || (P.eink === "auto" && EINK_GUESS);
   const fsPx = () => Math.round(SIZES[P.size] * (FONTS[P.font] || FONTS.literata)[2]);
+  // The app's Text size works by zooming the whole page. Older phone and e-reader browsers lay out zoomed book columns
+  // wrongly (lines cut at the bottom of a page, sentences skipped on the next), so the reader switches the zoom off
+  // while it's open and makes the book's own text bigger by the same amount instead.
+  const appScale = () => { const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--app-scale")); return v > 0 ? v : 1; };
+  const textPx = () => Math.round(fsPx() * appScale());
   const HL = { yellow: "hl-y", green: "hl-g", blue: "hl-b" };
 
   const R = { el: null, page: 0, total: 1, step: 0, opts: null, chrome: false };
@@ -172,9 +177,17 @@
       layout();
       if (opts.goTo != null) showPara(opts.goTo); else goPage(0, false);
     });
+    // Lay the pages out again when the book's font finishes loading or the bottom bar changes size.
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (R.el === el) relayout(); });
+    if (window.ResizeObserver) {
+      let last = 0;
+      R.ro = new ResizeObserver(() => { const h = el.querySelector(".trr-foot").offsetHeight + el.querySelector(".trr-top").offsetHeight; if (h !== last) { const first = !last; last = h; if (!first && R.el === el) relayout(); } });
+      R.ro.observe(el.querySelector(".trr-foot")); R.ro.observe(el.querySelector(".trr-top"));
+    }
   };
   function closeReader() {
     if (!R.el) return;
+    if (R.ro) { R.ro.disconnect(); R.ro = null; }
     R.el.remove(); R.el = null;
     document.documentElement.classList.remove("tr-reading");
     window.removeEventListener("resize", relayout);
@@ -191,7 +204,7 @@
     const f = FONTS[P.font] || FONTS.literata;
     const s = R.el.style;
     s.setProperty("--read", f[1]);
-    s.setProperty("--fs", fsPx() + "px");
+    s.setProperty("--fs", textPx() + "px");
     s.setProperty("--lh", SPACING[P.spacing]);
     s.setProperty("--m", MARGINS[P.margin] + "px");
     R.el.dataset.rtheme = isEink() && P.theme === "auto" ? "white" : P.theme;
@@ -203,14 +216,19 @@
     const fr = q(".trr-frame"), clip = q(".trr-clip"), cols = q(".trr-cols");
     if (P.layout === "scroll") { cols.removeAttribute("style"); clip.removeAttribute("style"); R.total = 1; updateProgress(); return; }
     fr.scrollTop = 0;
-    const W = fr.clientWidth, H = fr.clientHeight, m = MARGINS[P.margin];
+    // The page sits exactly between the top bar and the bottom bar as they really are (the Done button can make the
+    // bottom bar taller), so no line hides behind them.
+    fr.style.top = q(".trr-top").offsetHeight + "px";
+    fr.style.bottom = q(".trr-foot").offsetHeight + "px";
+    const W = fr.clientWidth, H = Math.floor(fr.clientHeight), m = MARGINS[P.margin];
     const two = W >= 880 && W / H > 1.15;
     const gap = two ? Math.round(Math.max(48, m * 1.6)) : Math.max(40, m);
-    const maxCol = fsPx() * 34;
+    const maxCol = textPx() * 34;
     const cw = Math.floor(two ? Math.min((W - 2 * m - gap) / 2, maxCol) : Math.min(W - 2 * m, maxCol));
     const box = two ? 2 * cw + gap : cw;
     Object.assign(clip.style, { position: "absolute", top: "0", bottom: "0", left: `${Math.floor((W - box) / 2)}px`, width: `${box}px`, overflow: "hidden" });
     Object.assign(cols.style, { width: `${box}px`, height: `${H}px`, columnWidth: `${cw}px`, columnGap: `${gap}px` });
+    cols.style.setProperty("--pageH", `${H}px`); // pictures never taller than a page
     R.step = box + gap;
     R.total = Math.max(1, Math.ceil((cols.scrollWidth + gap) / R.step - 0.02));
   }

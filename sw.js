@@ -1,11 +1,11 @@
 // Focus Tasks: the small helper that lets your phone install the page as an app.
 // It only handles the page's own files (always fetching the newest copy, with the last copy
 // as a fallback when you're offline). It never touches sign-in or your OneDrive data.
-const CACHE = "focus-tasks-v20";
+const CACHE = "focus-tasks-v21";
 // The two Bibles (BSB, KJV) never change, so they're kept apart and survive updates: downloaded once, then offline.
 const BIBLES = "focus-bibles-v1";
-const FILES = ["./", "index.html", "boot.js?v=20", "native.js?v=20", "app.js?v=20", "logic.js?v=20", "config.js?v=20", "msal-browser.min.js?v=20", "manifest.json", "icon-192.png", "icon-512.png",
-  "training.css?v=20", "training-data.js?v=20", "training-reader.js?v=20", "training-ui.js?v=20", "scripture.js?v=20",
+const FILES = ["./", "index.html", "boot.js?v=21", "native.js?v=21", "app.js?v=21", "logic.js?v=21", "config.js?v=21", "msal-browser.min.js?v=21", "manifest.json", "icon-192.png", "icon-512.png",
+  "training.css?v=21", "training-data.js?v=21", "training-reader.js?v=21", "training-ui.js?v=21", "scripture.js?v=21",
   "fonts/literata-latin-wght-normal.woff2", "fonts/literata-latin-wght-italic.woff2", "fonts/literata-latin-ext-wght-normal.woff2", "fonts/literata-latin-ext-wght-italic.woff2",
   "fonts/literata-greek-wght-normal.woff2", "fonts/literata-greek-wght-italic.woff2", "fonts/source-serif-4-latin-wght-normal.woff2", "fonts/source-serif-4-latin-wght-italic.woff2",
   "fonts/source-serif-4-greek-wght-normal.woff2", "fonts/source-serif-4-greek-wght-italic.woff2", "fonts/atkinson-hyperlegible-latin-400-normal.woff2",
