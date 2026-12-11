@@ -12,7 +12,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Hardening: this page may only load its own files and talk to Microsoft sign-in and OneDrive. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://www.googleapis.com https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.sharepoint.com https://*.1drv.com https://*.livefilestore.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://www.googleapis.com https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.sharepoint.com https://*.1drv.com https://*.livefilestore.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -21,7 +21,7 @@
 <meta name="apple-mobile-web-app-title" content="Tasks">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="training.css?v=19" integrity="sha384-QTY/Zob9edH+ASKIoHmejhkIJDEJ+D1ypfJuopU7EjosF04bi7HcSAFWW3rwhY80">
+<link rel="stylesheet" href="training.css?v=20" integrity="sha384-QTY/Zob9edH+ASKIoHmejhkIJDEJ+D1ypfJuopU7EjosF04bi7HcSAFWW3rwhY80">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Focus Tasks</title>
@@ -294,15 +294,15 @@
 
 <div class="sheet hidden" id="sheet"><div class="card" id="sheetCard"></div></div>
 
-<script src="boot.js?v=19" integrity="sha384-lKqWD00DrGGcFGryduOO4BTStOmI86gnEVyi243+ko2P7QAowV46UTIUxjsHvYde"></script>
-<script src="msal-browser.min.js?v=19" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
-<script src="config.js?v=19"></script>
-<script src="logic.js?v=19" integrity="sha384-gbWf4y28NKLsc6JWbc0e16W5wHOidj3v+meS+gL08JZHjEmqksM3VnCr+oU8cPXK"></script>
-<script src="native.js?v=19" integrity="sha384-OxqzopWRwQsmm+NxjKz3hTfto/JgKhpjYVepbasC5XPxb6ctJkMgw665csgOCosa"></script>
-<script src="app.js?v=19" integrity="sha384-nXcPyHJTmbcrW5w/eR087xSFHJSldhAMo9kj57QocfYHTWM9a6m+54DkM66TWPsR"></script>
-<script src="training-data.js?v=19" integrity="sha384-RtXBjXjxSJmal+kyPULNRS6uHqwPPDzUiJ6SU0xPhJg9XAwVaqJNfwiWh4lp3QQ5"></script>
-<script src="training-reader.js?v=19" integrity="sha384-n1cQfi8O8BlsYWkgC11uRvsu4+XRz0Vu5LOUg65gEJOdcG+4ZxLEzQNbPPmGYN08"></script>
-<script src="training-ui.js?v=19" integrity="sha384-/1Tsges6EgZki6DsAWMCosOdxUDBxcX6Ay1nx3tMCht6eBrapHVdq+swbnq2T3Sl"></script>
-<script src="scripture.js?v=19" integrity="sha384-M+AfTWz3e93SfUXtO7bfcPKeCxzpNycs8Cs1vDi9kIX9HtQkVwxuf5n5nONtfmnw"></script>
+<script src="boot.js?v=20" integrity="sha384-lKqWD00DrGGcFGryduOO4BTStOmI86gnEVyi243+ko2P7QAowV46UTIUxjsHvYde"></script>
+<script src="msal-browser.min.js?v=20" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
+<script src="config.js?v=20"></script>
+<script src="logic.js?v=20" integrity="sha384-gbWf4y28NKLsc6JWbc0e16W5wHOidj3v+meS+gL08JZHjEmqksM3VnCr+oU8cPXK"></script>
+<script src="native.js?v=20" integrity="sha384-OxqzopWRwQsmm+NxjKz3hTfto/JgKhpjYVepbasC5XPxb6ctJkMgw665csgOCosa"></script>
+<script src="app.js?v=20" integrity="sha384-nXcPyHJTmbcrW5w/eR087xSFHJSldhAMo9kj57QocfYHTWM9a6m+54DkM66TWPsR"></script>
+<script src="training-data.js?v=20" integrity="sha384-RtXBjXjxSJmal+kyPULNRS6uHqwPPDzUiJ6SU0xPhJg9XAwVaqJNfwiWh4lp3QQ5"></script>
+<script src="training-reader.js?v=20" integrity="sha384-n1cQfi8O8BlsYWkgC11uRvsu4+XRz0Vu5LOUg65gEJOdcG+4ZxLEzQNbPPmGYN08"></script>
+<script src="training-ui.js?v=20" integrity="sha384-WZQu/7G1c+GsMaUWWlnPTi8wMQI6bfavpi4MZ8P8WLpzwNLvrCDvVhBeSrXfzY94"></script>
+<script src="scripture.js?v=20" integrity="sha384-brtwZREWtbHgybubgWpCcQS+5IW98ousSmZbIILFzkjCm9W+BfuQ+JrChpEIV3pJ"></script>
 </body>
 </html>

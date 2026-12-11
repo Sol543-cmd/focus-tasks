@@ -232,10 +232,13 @@
   }
   // The phone's Back button closes the popup. This runs before Training's own Back handling (capture), and keeps
   // closing the popup from also closing the lesson or round underneath.
-  window.addEventListener("popstate", e => {
-    if (skipPop) { skipPop = false; e.stopImmediatePropagation(); return; }
-    if (pop) { e.stopImmediatePropagation(); const p = pop; pop = null; document.removeEventListener("keydown", onKey, true); p.remove(); }
-  }, true);
+  // Older phone browsers run Training's handler first, so it also asks takePop() and steps aside when this was ours.
+  function takePop() {
+    if (skipPop) { skipPop = false; return true; }
+    if (pop) { const p = pop; pop = null; document.removeEventListener("keydown", onKey, true); p.remove(); return true; }
+    return false;
+  }
+  window.addEventListener("popstate", e => { if (takePop()) e.stopImmediatePropagation(); }, true);
 
   // ---------- Making references tappable in Training ----------
 
@@ -294,5 +297,5 @@
     try { const [book, parts] = JSON.parse(s.dataset.ref); open({ book, parts }); } catch { /* bad data */ }
   }, true);
 
-  window.Scripture = { find, label, logosUrl, open };
+  window.Scripture = { find, label, logosUrl, open, takePop };
 })();

@@ -17,7 +17,10 @@
   const stack = [];
   function openLayer(close) { stack.push(close); history.pushState({ tr: stack.length }, ""); }
   const back = () => history.back();
-  window.addEventListener("popstate", () => { const close = stack.pop(); if (close) close(); });
+  window.addEventListener("popstate", () => {
+    if (window.Scripture && Scripture.takePop()) return; // Back (or ✕) closed the Scripture popup, not this screen
+    const close = stack.pop(); if (close) close();
+  });
 
   // ---------- The Training screen ----------
 
