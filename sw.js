@@ -1,9 +1,11 @@
 // Focus Tasks: the small helper that lets your phone install the page as an app.
 // It only handles the page's own files (always fetching the newest copy, with the last copy
 // as a fallback when you're offline). It never touches sign-in or your OneDrive data.
-const CACHE = "focus-tasks-v18";
-const FILES = ["./", "index.html", "boot.js?v=18", "native.js?v=18", "app.js?v=18", "logic.js?v=18", "config.js?v=18", "msal-browser.min.js?v=18", "manifest.json", "icon-192.png", "icon-512.png",
-  "training.css?v=18", "training-data.js?v=18", "training-reader.js?v=18", "training-ui.js?v=18",
+const CACHE = "focus-tasks-v19";
+// The two Bibles (BSB, KJV) never change, so they're kept apart and survive updates: downloaded once, then offline.
+const BIBLES = "focus-bibles-v1";
+const FILES = ["./", "index.html", "boot.js?v=19", "native.js?v=19", "app.js?v=19", "logic.js?v=19", "config.js?v=19", "msal-browser.min.js?v=19", "manifest.json", "icon-192.png", "icon-512.png",
+  "training.css?v=19", "training-data.js?v=19", "training-reader.js?v=19", "training-ui.js?v=19", "scripture.js?v=19",
   "fonts/literata-latin-wght-normal.woff2", "fonts/literata-latin-wght-italic.woff2", "fonts/literata-latin-ext-wght-normal.woff2", "fonts/literata-latin-ext-wght-italic.woff2",
   "fonts/literata-greek-wght-normal.woff2", "fonts/literata-greek-wght-italic.woff2", "fonts/source-serif-4-latin-wght-normal.woff2", "fonts/source-serif-4-latin-wght-italic.woff2",
   "fonts/source-serif-4-greek-wght-normal.woff2", "fonts/source-serif-4-greek-wght-italic.woff2", "fonts/atkinson-hyperlegible-latin-400-normal.woff2",
@@ -16,13 +18,20 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== BIBLES).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== self.location.origin) return; // Microsoft and OneDrive: hands off
+  if (url.pathname.includes("/bible/")) {
+    event.respondWith(caches.open(BIBLES).then(cache => cache.match(event.request).then(hit => hit || fetch(event.request).then(response => {
+      if (response.ok) cache.put(event.request, response.clone());
+      return response;
+    }))));
+    return;
+  }
   event.respondWith(
     // Always ask for the newest copy (never an old one from the browser's own cache), so the files always match.
     fetch(event.request, { cache: "no-cache" })
