@@ -386,7 +386,13 @@ html.tr-reading .trr-aa { max-height: 72vh; }
 .tr-prose .tr-missing { font: 13px system-ui, sans-serif; color: var(--rmuted); border: 1px dashed var(--rline); border-radius: 8px; padding: 14px; }
 .tr-prose .tr-li { padding-left: calc(1.4em + var(--lvl) * 1.2em); text-indent: -1.4em; margin-bottom: .35em; }
 .tr-prose .tr-mark { display: inline-block; width: 1.4em; text-indent: 0; color: var(--rmuted); }
-.tr-prose .tr-tablewrap { overflow-x: auto; margin: 0 0 1em; break-inside: avoid; }
+/* Tables flow across pages row by row (a scrolling box can't be split between pages, so long tables were cut off). */
+.tr-prose .tr-tablewrap { margin: 0 0 1em; max-width: 100%; }
+.tr-prose .tr-tablewrap table { width: 100%; table-layout: fixed; overflow-wrap: anywhere; }
+.tr-prose tr { break-inside: avoid; }
+/* The book's boxed sidebars (one-column tables in the book): smaller text with a line round it, continuing onto the next page. */
+.tr-prose .tr-box { border: 1px solid var(--rline); border-radius: 6px; padding: .6em .8em .05em; margin: 0 0 1em; font-size: .9em; line-height: 1.45;
+  break-inside: auto; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .tr-prose table { border-collapse: collapse; font-size: .86em; line-height: 1.4; }
 .tr-prose td, .tr-prose th { border: 1px solid var(--rline); padding: .3em .5em; vertical-align: top; text-align: left; }
 .tr-prose caption { font-weight: 600; padding-bottom: .3em; text-align: left; }

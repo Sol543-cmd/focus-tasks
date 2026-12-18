@@ -58,8 +58,17 @@
       const p = book[i];
       if (p.InTable) {
         const id = p.TableId, rows = {};
-        const start = i;
-        while (i < to && book[i].InTable && book[i].TableId === id) { const q = book[i]; ((rows[q.Row] ||= {})[q.Col] ||= []).push(`<span data-para="${i}">${runsHtml(q)}</span>`); i++; }
+        const start = i, cols = new Set();
+        while (i < to && book[i].InTable && book[i].TableId === id) { const q = book[i]; cols.add(q.Col); ((rows[q.Row] ||= {})[q.Col] ||= []).push(`<span data-para="${i}">${runsHtml(q)}</span>`); i++; }
+        // A one-column "table" is the book's boxed sidebar (a box drawn round some text). It becomes a box of ordinary
+        // paragraphs that continues across pages. As a table it could only sit whole on one page, so everything past the
+        // first page of it was cut off and the next page jumped to the text after it.
+        if (cols.size <= 1) {
+          const inner = [];
+          for (let j = start; j < i; j++) inner.push(blockHtml(book[j], j));
+          out.push(`<div class="tr-box" data-para="${start}">${inner.join("")}</div>`);
+          continue;
+        }
         const body = Object.keys(rows).sort((a, b) => a - b).map(r => "<tr>" + Object.keys(rows[r]).sort((a, b) => a - b).map(c => `<td>${rows[r][c].join("<br>")}</td>`).join("") + "</tr>").join("");
         out.push(`<div class="tr-tablewrap" data-para="${start}"><table>${body}</table></div>`);
         continue;
