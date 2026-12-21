@@ -223,7 +223,7 @@
 
   function layout() {
     const fr = q(".trr-frame"), clip = q(".trr-clip"), cols = q(".trr-cols");
-    if (P.layout === "scroll") { cols.removeAttribute("style"); clip.removeAttribute("style"); R.total = 1; updateProgress(); return; }
+    if (P.layout === "scroll") { cols.removeAttribute("style"); clip.removeAttribute("style"); R.total = 1; R.flow = false; R.pages = null; updateProgress(); return; }
     fr.scrollTop = 0;
     // The page sits exactly between the top bar and the bottom bar as they really are (the Done button can make the
     // bottom bar taller), so no line hides behind them.
@@ -235,11 +235,66 @@
     const maxCol = textPx() * 34;
     const cw = Math.floor(two ? Math.min((W - 2 * m - gap) / 2, maxCol) : Math.min(W - 2 * m, maxCol));
     const box = two ? 2 * cw + gap : cw;
-    Object.assign(clip.style, { position: "absolute", top: "0", bottom: "0", left: `${Math.floor((W - box) / 2)}px`, width: `${box}px`, overflow: "hidden" });
+    R.flow = !two;
+    if (R.flow) { flowLayout(fr, clip, cols, W, H, cw); return; }
+    R.pages = null;
+    cols.style.transition = "";
+    Object.assign(clip.style, { position: "absolute", top: "0", bottom: "0", height: "", left: `${Math.floor((W - box) / 2)}px`, width: `${box}px`, overflow: "hidden" });
     Object.assign(cols.style, { width: `${box}px`, height: `${H}px`, columnWidth: `${cw}px`, columnGap: `${gap}px` });
     cols.style.setProperty("--pageH", `${H}px`); // pictures never taller than a page
     R.step = box + gap;
     R.total = Math.max(1, Math.ceil((cols.scrollWidth + gap) / R.step - 0.02));
+  }
+  /**
+   * One page at a time (phones, the Boox, any window that isn't wide): the text runs down in one ordinary column, and
+   * Focus works out where each page ends by measuring the lines themselves, ending each page after the last line that
+   * fits whole. The browser's own page columns are only used for two pages side by side: some e-reader browsers place
+   * lines in those columns wrongly, which cut off the last sentences at the bottom of every page.
+   */
+  function flowLayout(fr, clip, cols, W, H, cw) {
+    Object.assign(cols.style, { width: `${cw}px`, height: "auto", columnWidth: "", columnGap: "", transform: "none", transition: "none" });
+    cols.style.setProperty("--pageH", `${H}px`);
+    Object.assign(clip.style, { position: "absolute", top: "0", bottom: "", height: `${H}px`, left: `${Math.floor((W - cw) / 2)}px`, width: `${cw}px`, overflow: "hidden" });
+    // Every line of text (and every picture or table row), top to bottom, measured from the top of the text.
+    const base = cols.getBoundingClientRect().top, raw = [];
+    const rg = document.createRange(), walk = document.createTreeWalker(cols, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      if (!walk.currentNode.data.trim()) continue;
+      rg.selectNodeContents(walk.currentNode);
+      for (const r of rg.getClientRects()) if (r.height > 0) raw.push([r.top - base, r.bottom - base]);
+    }
+    cols.querySelectorAll("img, svg, hr").forEach(e => { const r = e.getBoundingClientRect(); if (r.height > 0) raw.push([r.top - base, r.bottom - base]); });
+    raw.sort((a, b) => a[0] - b[0]);
+    const lines = [];
+    for (const l of raw) {
+      const last = lines[lines.length - 1];
+      if (last && l[0] < last[1] - 1) last[1] = Math.max(last[1], l[1]); // the same line (a footnote mark, bold words)
+      else lines.push([l[0], l[1]]);
+    }
+    const pages = [];
+    // A big heading's letters can reach a few pixels above its line: start the first page above them.
+    let start = lines.length ? Math.min(0, Math.floor(lines[0][0])) : 0, i = 0;
+    while (i < lines.length && pages.length < 5000) {
+      const limit = start + H;
+      let j = i;
+      while (j < lines.length && lines[j][1] <= limit + 0.5) j++;
+      if (j === i) {
+        // Something taller than a page (rare): show it a page at a time.
+        pages.push({ start, h: H });
+        start += H;
+        while (i < lines.length && lines[i][1] <= start + 0.5) i++;
+        if (i < lines.length && lines[i][0] > start) start = lines[i][0];
+        continue;
+      }
+      if (j >= lines.length) { pages.push({ start, h: Math.min(H, Math.ceil(lines[j - 1][1] - start) + 2) }); break; }
+      const next = lines[j][0];
+      pages.push({ start, h: Math.min(H, Math.floor(next - start)) });
+      start = next; i = j;
+    }
+    if (!pages.length) pages.push({ start: 0, h: H });
+    R.pages = pages;
+    R.step = 0;
+    R.total = pages.length;
   }
   function relayout() {
     if (!R.el) return;
@@ -251,6 +306,14 @@
     if (P.layout === "scroll") { updateProgress(); return; }
     R.page = Math.max(0, Math.min(R.total - 1, p));
     const cols = q(".trr-cols");
+    if (R.flow && R.pages) {
+      // One page: move the text up to where this page starts, and show only its whole lines.
+      const pg = R.pages[R.page];
+      cols.style.transform = `translateY(${-pg.start}px)`;
+      q(".trr-clip").style.height = `${pg.h}px`;
+      updateProgress();
+      return;
+    }
     const anim = animate && !isEink();
     if (!anim) cols.style.transition = "none";
     cols.style.transform = `translateX(${-R.page * R.step}px)`;
@@ -271,8 +334,15 @@
     if (!el) return goPage(0, false);
     if (P.layout === "scroll") el.scrollIntoView({ block: "center" });
     else {
-      const x = el.getBoundingClientRect().left - cols.getBoundingClientRect().left;
-      goPage(Math.floor((x + 2) / R.step), false);
+      if (R.flow && R.pages) {
+        const y = el.getBoundingClientRect().top - cols.getBoundingClientRect().top;
+        let pg = 0;
+        R.pages.forEach((p, k) => { if (p.start <= y + 2) pg = k; });
+        goPage(pg, false);
+      } else {
+        const x = el.getBoundingClientRect().left - cols.getBoundingClientRect().left;
+        goPage(Math.floor((x + 2) / R.step), false);
+      }
     }
     el.classList.add("tr-flash");
     setTimeout(() => el.classList.remove("tr-flash"), 2400);
@@ -325,6 +395,10 @@
     q(".trr-hlbar").addEventListener("pointerdown", e => e.preventDefault());
     q(".trr-hlbar").addEventListener("mousedown", e => e.preventDefault());
     window.addEventListener("resize", relayout);
+    // In page view nothing may scroll inside the page (selecting toward an edge used to nudge it, shifting the text).
+    for (const box of [q(".trr-clip"), fr]) {
+      box.addEventListener("scroll", () => { if (P.layout !== "scroll" && (box.scrollTop || box.scrollLeft)) { box.scrollTop = 0; box.scrollLeft = 0; } });
+    }
     document.addEventListener("keydown", onKey);
     document.addEventListener("selectionchange", onSelection);
   }
@@ -344,14 +418,72 @@
     clearTimeout(selTimer);
     selTimer = setTimeout(readSelection, 120);
   }
+  /** The range cut down to the text on the page on screen (whole range returned as is when it's already within it). */
+  function keepToPage(range) {
+    if (P.layout === "scroll") return range;
+    const clip = q(".trr-clip"), cols = q(".trr-cols");
+    if (!clip || !cols) return range;
+    const c = clip.getBoundingClientRect();
+    const charRect = (node, k) => {
+      const r = document.createRange();
+      for (let i = k; i < Math.min(node.length, k + 4); i++) {
+        r.setStart(node, i); r.setEnd(node, i + 1);
+        const b = r.getBoundingClientRect();
+        if (b.height > 0) return b;
+      }
+      return null;
+    };
+    // Page order: earlier pages are above (one page) or to the left (two pages side by side).
+    const afterStart = b => !b || (R.flow ? b.top >= c.top - 1 : b.left >= c.left - 1);
+    const beforeEnd = b => !b || (R.flow ? b.bottom <= c.bottom + 1 : b.right <= c.right + 1);
+    const nodes = [];
+    const w = document.createTreeWalker(cols, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) if (w.currentNode.length) nodes.push(w.currentNode);
+    if (!nodes.length) return range;
+    const startPos = () => {
+      for (const n of nodes) {
+        if (!afterStart(charRect(n, n.length - 1))) continue;
+        let lo = 0, hi = n.length - 1;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (afterStart(charRect(n, mid))) hi = mid; else lo = mid + 1; }
+        return [n, lo];
+      }
+      return null;
+    };
+    const endPos = () => {
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        if (!beforeEnd(charRect(n, 0))) continue;
+        let lo = 0, hi = n.length - 1;
+        while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (beforeEnd(charRect(n, mid))) lo = mid; else hi = mid - 1; }
+        return [n, lo + 1];
+      }
+      return null;
+    };
+    const first = startPos(), last = endPos();
+    if (!first || !last) return range;
+    let out = range;
+    const pageStart = document.createRange(); pageStart.setStart(first[0], first[1]);
+    const pageEnd = document.createRange(); pageEnd.setStart(last[0], last[1]);
+    if (range.compareBoundaryPoints(Range.START_TO_START, pageStart) < 0) { out = out.cloneRange(); out.setStart(first[0], first[1]); }
+    if (range.compareBoundaryPoints(Range.END_TO_START, pageEnd) > 0) { if (out === range) out = out.cloneRange(); out.setEnd(last[0], last[1]); }
+    return out;
+  }
   function readSelection() {
     if (!R.el || R.opts.chapter == null) return;
     const sel = getSelection();
     const bar = q(".trr-hlbar");
     if (sel.isCollapsed || !sel.rangeCount) { if (pending) { pending = null; hideBar(); } return; }
-    const range = sel.getRangeAt(0);
+    let range = sel.getRangeAt(0);
     const cols = q(".trr-cols");
     if (!cols.contains(range.commonAncestorContainer)) return;
+    // Keep the selection to the page you can see. Dragging a selection handle toward the top or bottom bar used to reach
+    // text hidden above or below the page, so the selection jumped back and highlighted earlier sections.
+    const kept = keepToPage(range);
+    if (kept !== range) {
+      range = kept;
+      try { sel.removeAllRanges(); sel.addRange(kept); } catch { /* the browser keeps its own */ }
+      if (range.collapsed) return;
+    }
     const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     const host = startEl && startEl.closest("[data-para]");
     if (!host || !cols.contains(host)) return;
