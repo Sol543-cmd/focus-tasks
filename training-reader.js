@@ -97,9 +97,13 @@
   /** Puts pictures (kept on this device) into the page. */
   T.fillImages = async (root, courseId) => {
     for (const img of root.querySelectorAll("img[data-img]")) {
-      const url = await T.mediaUrl(courseId, img.dataset.img);
-      if (url) { img.src = url; img.nextElementSibling?.remove(); }
-      else img.remove();
+      let url = null;
+      try { url = await T.mediaUrl(courseId, img.dataset.img); } catch { /* treated as not downloaded */ }
+      if (!url) { img.remove(); continue; }
+      const note = img.nextElementSibling;
+      img.onload = () => note?.remove();
+      img.onerror = () => { if (note) note.textContent = "Picture: this one can't be shown here."; img.remove(); };
+      img.src = url;
     }
   };
   /** Marks your highlights in the text. */
@@ -193,10 +197,26 @@
       R.ro = new ResizeObserver(() => { const h = el.querySelector(".trr-foot").offsetHeight + el.querySelector(".trr-top").offsetHeight; if (h !== last) { const first = !last; last = h; if (!first && R.el === el) relayout(); } });
       R.ro.observe(el.querySelector(".trr-foot")); R.ro.observe(el.querySelector(".trr-top"));
     }
+    // A picture only takes up its room once it has loaded, which is after the pages were first worked out, and it pushes
+    // everything below it down. So whenever the text's height is no longer what the pages were measured from, work them
+    // out again (staying at the same place in the text).
+    let soon = 0;
+    const recheck = () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => {
+        if (R.el !== el || P.layout === "scroll") return;
+        if (!R.flow || Math.abs(cols.offsetHeight - R.measured) > 1) relayout();
+      }, 60);
+    };
+    cols.addEventListener("load", recheck, true);
+    cols.addEventListener("error", recheck, true);
+    if (R.ro) { R.roText = new ResizeObserver(() => { if (R.flow) recheck(); }); R.roText.observe(cols); }
   };
   function closeReader() {
     if (!R.el) return;
     if (R.ro) { R.ro.disconnect(); R.ro = null; }
+    if (R.roText) { R.roText.disconnect(); R.roText = null; }
+    pending = null; touch = null;
     R.el.remove(); R.el = null;
     document.documentElement.classList.remove("tr-reading");
     window.removeEventListener("resize", relayout);
@@ -293,14 +313,36 @@
     }
     if (!pages.length) pages.push({ start: 0, h: H });
     R.pages = pages;
+    R.measured = cols.offsetHeight;
     R.step = 0;
     R.total = pages.length;
   }
   function relayout() {
     if (!R.el) return;
-    const frac = R.total > 1 ? R.page / (R.total - 1) : 0;
+    if (touch) hideBar();
+    const frac = R.total > 1 ? R.page / (R.total - 1) : 0, at = R.anchor;
     layout();
-    goPage(Math.round(frac * (R.total - 1)), false);
+    if (at && at.el.isConnected && P.layout !== "scroll") { goPage(pageAt(at.el, at.part), false); R.anchor = at; }
+    else goPage(Math.round(frac * (R.total - 1)), false);
+  }
+  /** The page showing a paragraph (part: how far down it, 0 to 1). */
+  function pageAt(el, part = 0) {
+    const c = q(".trr-cols").getBoundingClientRect(), b = el.getBoundingClientRect();
+    if (!(R.flow && R.pages)) return Math.floor((b.left - c.left + 2) / R.step);
+    const y = b.top - c.top + part * b.height;
+    let pg = 0;
+    R.pages.forEach((p, k) => { if (p.start <= y + 2) pg = k; });
+    return pg;
+  }
+  /** Remembers the paragraph at the top of the page, so laying out again keeps your place. */
+  function rememberPlace() {
+    R.anchor = null;
+    if (!(R.flow && R.pages)) return;
+    const cols = q(".trr-cols"), top = cols.getBoundingClientRect().top, start = R.pages[R.page].start;
+    for (const el of cols.querySelectorAll("[data-para]")) {
+      const b = el.getBoundingClientRect(), y = b.top - top;
+      if (b.height > 0 && y + b.height > start + 2) { R.anchor = { el, part: Math.max(0, (start - y) / b.height) }; return; }
+    }
   }
   function goPage(p, animate = true) {
     if (P.layout === "scroll") { updateProgress(); return; }
@@ -311,16 +353,19 @@
       const pg = R.pages[R.page];
       cols.style.transform = `translateY(${-pg.start}px)`;
       q(".trr-clip").style.height = `${pg.h}px`;
+      rememberPlace();
       updateProgress();
       return;
     }
     const anim = animate && !isEink();
+    R.anchor = null;
     if (!anim) cols.style.transition = "none";
     cols.style.transform = `translateX(${-R.page * R.step}px)`;
     if (!anim) { void cols.offsetWidth; cols.style.transition = ""; }
     updateProgress();
   }
   function turn(d) {
+    if (pending) hideBar();
     hideBar();
     if (P.layout !== "pages") { const fr = q(".trr-frame"); fr.scrollBy({ top: d * fr.clientHeight * 0.9, behavior: isEink() ? "auto" : "smooth" }); return; }
     goPage(R.page + d);
@@ -334,15 +379,8 @@
     if (!el) return goPage(0, false);
     if (P.layout === "scroll") el.scrollIntoView({ block: "center" });
     else {
-      if (R.flow && R.pages) {
-        const y = el.getBoundingClientRect().top - cols.getBoundingClientRect().top;
-        let pg = 0;
-        R.pages.forEach((p, k) => { if (p.start <= y + 2) pg = k; });
-        goPage(pg, false);
-      } else {
-        const x = el.getBoundingClientRect().left - cols.getBoundingClientRect().left;
-        goPage(Math.floor((x + 2) / R.step), false);
-      }
+      goPage(pageAt(el), false);
+      R.anchor = { el, part: 0 };
     }
     el.classList.add("tr-flash");
     setTimeout(() => el.classList.remove("tr-flash"), 2400);
@@ -367,6 +405,7 @@
 
   function bind() {
     const fr = q(".trr-frame");
+    bindTouch(fr); // first, so ending a selection doesn't also turn the page
     let sx = 0, sy = 0, swiped = 0;
     fr.addEventListener("touchstart", e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
     fr.addEventListener("touchend", e => {
@@ -469,21 +508,19 @@
     return out;
   }
   function readSelection() {
-    if (!R.el || R.opts.chapter == null) return;
+    if (!R.el || R.opts.chapter == null || R.el.classList.contains("touchsel")) return;
     const sel = getSelection();
     const bar = q(".trr-hlbar");
-    if (sel.isCollapsed || !sel.rangeCount) { if (pending) { pending = null; hideBar(); } return; }
+    if (sel.isCollapsed || !sel.rangeCount) { if (pending) hideBar(); return; }
     let range = sel.getRangeAt(0);
     const cols = q(".trr-cols");
     if (!cols.contains(range.commonAncestorContainer)) return;
     // Keep the selection to the page you can see. Dragging a selection handle toward the top or bottom bar used to reach
     // text hidden above or below the page, so the selection jumped back and highlighted earlier sections.
     const kept = keepToPage(range);
-    if (kept !== range) {
-      range = kept;
-      try { sel.removeAllRanges(); sel.addRange(kept); } catch { /* the browser keeps its own */ }
-      if (range.collapsed) return;
-    }
+    // (Only what gets highlighted is cut down: changing the selection itself while it's being dragged makes it jump.)
+    range = kept;
+    if (range.collapsed) return;
     const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     const host = startEl && startEl.closest("[data-para]");
     if (!host || !cols.contains(host)) return;
@@ -500,29 +537,180 @@
     const start = offsetOf(r.startContainer, r.startOffset), end = offsetOf(r.endContainer, r.endOffset);
     const quote = r.toString().replace(/\s+/g, " ").trim();
     if (quote.length < 2 || end <= start) return;
-    pending = { host, start, end, quote };
+    pending = { parts: [{ host, start, end, quote }] };
+    showNewBar();
+  }
+  /** The colors, along the bottom. */
+  function showNewBar() {
+    const bar = q(".trr-hlbar");
     if (bar.hidden || bar.dataset.mode !== "new") {
       bar.dataset.mode = "new";
       bar.innerHTML = `<span class="trr-hl-label">Highlight</span>
         <button data-c="yellow" class="sw hl-y" aria-label="Yellow"></button><button data-c="green" class="sw hl-g" aria-label="Green"></button><button data-c="blue" class="sw hl-b" aria-label="Blue"></button>
+        <button data-copy class="tr-btn">Copy</button>
         <button data-x class="trr-hl-x" aria-label="Cancel">✕</button>`;
       bar.onclick = e => {
         const b = e.target.closest("button");
         if (!b) return;
-        if (b.dataset.x != null) { getSelection().removeAllRanges(); pending = null; hideBar(); return; }
+        if (b.dataset.x != null) { getSelection().removeAllRanges(); hideBar(); return; }
+        if (b.dataset.copy != null && pending) {
+          const text = pending.parts.map(p => p.quote).join("\n");
+          Promise.resolve(navigator.clipboard && navigator.clipboard.writeText(text)).then(() => { b.textContent = "Copied"; }, () => { b.textContent = "Couldn't copy"; });
+          return;
+        }
         if (b.dataset.c && pending) addHighlight(pending, b.dataset.c);
       };
       bar.hidden = false;
       barShownAt = Date.now();
     }
   }
-  function addHighlight(p, color) {
-    const id = Math.random().toString(16).slice(2, 14).padEnd(12, "0");
-    T.add({ Kind: "highlight", Question: id, Chapter: R.opts.chapter, Para: +p.host.dataset.para, Quote: p.quote.slice(0, 600), Color: color }, R.opts.courseId);
-    pending = null;
+  /** A highlight belongs to one paragraph, so a selection over several becomes one highlight in each. */
+  function addHighlight(sel, color) {
     getSelection().removeAllRanges();
-    wrapOffsets(p.host, p.start, p.end, { id, color });
+    for (const p of sel.parts) {
+      const id = Math.random().toString(16).slice(2, 14).padEnd(12, "0");
+      T.add({ Kind: "highlight", Question: id, Chapter: R.opts.chapter, Para: +p.host.dataset.para, Quote: p.quote.slice(0, 600), Color: color }, R.opts.courseId);
+      wrapOffsets(p.host, p.start, p.end, { id, color });
+    }
     hideBar();
+  }
+
+  // ---------- Selecting with a finger or pen ----------
+
+  // The browser's own touch selection jumps about in page view: the pages before and after are still there, hidden above
+  // and below, and it reaches into them. So Focus does this itself: hold on a word, then drag. It goes word by word over
+  // the words on the page only, and two round handles adjust it afterwards.
+  let touch = null; // { words, spots, from, to, base: [from, to] of the word held first }
+  /** The words on the page, in reading order, with where each sits (measured from the top left of the text). */
+  function pageWords() {
+    const cols = q(".trr-cols"), o = cols.getBoundingClientRect(), c = q(P.layout === "scroll" ? ".trr-frame" : ".trr-clip").getBoundingClientRect();
+    const words = [], spots = [], rg = document.createRange();
+    for (const host of cols.querySelectorAll("[data-para]")) {
+      const hb = host.getBoundingClientRect();
+      if (hb.bottom < c.top || hb.top > c.bottom || hb.right < c.left || hb.left > c.right) continue;
+      if (host.querySelector("[data-para]")) continue; // a box: its own paragraphs are listed themselves
+      const { nodes, text } = textNodes(host);
+      const at = pos => { let k = nodes.length - 1; while (k > 0 && nodes[k][1] > pos) k--; return [nodes[k][0], pos - nodes[k][1]]; };
+      for (const m of text.matchAll(/\S+/g)) {
+        const a = at(m.index), b = at(m.index + m[0].length - 1);
+        if (a[0].parentElement.closest(".tr-mark, .tr-missing")) continue;
+        rg.setStart(a[0], a[1]); rg.setEnd(b[0], b[1] + 1);
+        const on = [...rg.getClientRects()].filter(r => r.width > 0 && r.top >= c.top - 5 && r.bottom <= c.bottom + 5 && r.left >= c.left - 2 && r.right <= c.right + 2);
+        if (!on.length) continue;
+        on.forEach(r => spots.push({ w: words.length, l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }));
+        words.push({ host, start: m.index, end: m.index + m[0].length, text });
+      }
+    }
+    return { words, spots };
+  }
+  /** The word nearest a point: the nearest line first (staying on the current line until clearly off it), then along it. */
+  function wordAt(x, y, far) {
+    const o = q(".trr-cols").getBoundingClientRect();
+    x -= o.left; y -= o.top;
+    const cur = touch.line;
+    if (cur) { const slack = (cur.b - cur.t) * 0.35; if (y > cur.t - slack && y < cur.b + slack) y = (cur.t + cur.b) / 2; }
+    let best = null, score = Infinity;
+    for (const s of touch.spots) {
+      const dy = y < s.t ? s.t - y : y > s.b ? y - s.b : 0, dx = x < s.l ? s.l - x : x > s.r ? x - s.r : 0;
+      if (far != null && dy + dx > far) continue;
+      const v = dy * 1000 + dx;
+      if (v < score) { score = v; best = s; }
+    }
+    if (best) touch.line = best;
+    return best ? best.w : -1;
+  }
+  function paintTouch() {
+    const cols = q(".trr-cols");
+    let box = cols.querySelector(".trr-sel");
+    if (!box) { box = document.createElement("div"); box.className = "trr-sel"; cols.append(box); }
+    const rows = [];
+    for (const s of touch.spots) {
+      if (s.w < touch.from || s.w > touch.to) continue;
+      const last = rows[rows.length - 1];
+      if (last && Math.abs(last.t - s.t) < (s.b - s.t) * 0.5 && s.l >= last.l) { last.r = Math.max(last.r, s.r); last.b = Math.max(last.b, s.b); }
+      else rows.push({ ...s });
+    }
+    if (!rows.length) return;
+    const first = rows[0], end = rows[rows.length - 1];
+    box.innerHTML = rows.map(r => `<i style="left:${r.l}px;top:${r.t}px;width:${r.r - r.l}px;height:${r.b - r.t}px"></i>`).join("") +
+      `<b data-h="from" style="left:${first.l}px;top:${first.b}px"></b><b data-h="to" style="left:${end.r}px;top:${end.b}px"></b>`;
+  }
+  /** What's selected, a part for each paragraph. */
+  function touchParts() {
+    const parts = [];
+    for (let k = touch.from; k <= touch.to; k++) {
+      const w = touch.words[k], last = parts[parts.length - 1];
+      if (last && last.host === w.host) last.end = w.end; else parts.push({ host: w.host, start: w.start, end: w.end, text: w.text });
+    }
+    return parts.map(p => ({ host: p.host, start: p.start, end: p.end, quote: p.text.slice(p.start, p.end).replace(/\s+/g, " ").trim() })).filter(p => p.quote.length > 1);
+  }
+  function clearTouch() {
+    touch = null;
+    if (R.el) R.el.querySelectorAll(".trr-sel").forEach(e => e.remove());
+  }
+  function bindTouch(fr) {
+    if (R.opts.chapter == null) return; // nothing to highlight here
+    const root = R.el;
+    const kind = e => {
+      const finger = e.pointerType !== "mouse";
+      if (!finger && touch) hideBar();
+      root.classList.toggle("touchsel", finger);
+    };
+    fr.addEventListener("pointerdown", kind, true);
+    root.classList.toggle("touchsel", matchMedia("(pointer: coarse)").matches);
+    let hold = 0, x0 = 0, y0 = 0, mode = "", dx = 0, dy = 0;
+    fr.addEventListener("touchstart", e => {
+      clearTimeout(hold);
+      if (e.touches.length !== 1) { mode = ""; return; }
+      const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; mode = "";
+      const h = e.target.closest && e.target.closest(".trr-sel b");
+      if (h && touch) {
+        // A handle hangs below its line: follow the text above the finger, not the finger.
+        const r = h.getBoundingClientRect(), s = touch.spots.filter(s => s.w === touch[h.dataset.h]);
+        const line = s[h.dataset.h === "from" ? 0 : s.length - 1];
+        mode = h.dataset.h; touch.line = line;
+        dx = r.left + r.width / 2 - x0; dy = q(".trr-cols").getBoundingClientRect().top + (line.t + line.b) / 2 - y0;
+        return;
+      }
+      hold = setTimeout(() => {
+        if (R.el !== root) return;
+        clearTouch(); hideBar();
+        touch = { ...pageWords(), line: null };
+        const w = wordAt(x0, y0, 30);
+        if (w < 0) { clearTouch(); return; }
+        touch.from = touch.to = w; touch.base = w; mode = "new"; dx = dy = 0;
+        paintTouch();
+        try { navigator.vibrate && navigator.vibrate(12); } catch { /* not here */ }
+      }, 380);
+    }, { passive: true });
+    fr.addEventListener("touchmove", e => {
+      const t = e.touches[0];
+      if (!mode) { if (Math.hypot(t.clientX - x0, t.clientY - y0) > 10) clearTimeout(hold); return; }
+      if (e.cancelable) e.preventDefault();
+      if (!touch) return;
+      const w = wordAt(t.clientX + dx, t.clientY + dy);
+      if (w < 0) return;
+      const was = touch.from + ":" + touch.to;
+      if (mode === "new") { touch.from = Math.min(touch.base, w); touch.to = Math.max(touch.base, w); }
+      else if (mode === "from") touch.from = Math.min(w, touch.to);
+      else touch.to = Math.max(w, touch.from);
+      if (was !== touch.from + ":" + touch.to) paintTouch();
+    }, { passive: false });
+    const finish = e => {
+      clearTimeout(hold);
+      if (!mode) return;
+      mode = "";
+      if (e.cancelable) e.preventDefault(); // no tap afterwards
+      e.stopImmediatePropagation();         // and no page turn
+      if (!touch) return;
+      const parts = touchParts();
+      if (!parts.length) { hideBar(); return; }
+      pending = { parts };
+      showNewBar();
+    };
+    fr.addEventListener("touchend", finish, { passive: false });
+    fr.addEventListener("touchcancel", finish, { passive: false });
+    fr.addEventListener("contextmenu", e => { if (root.classList.contains("touchsel")) e.preventDefault(); });
   }
   function showMarkBar(mark) {
     const bar = q(".trr-hlbar");
@@ -541,7 +729,7 @@
     bar.hidden = false;
     barShownAt = Date.now();
   }
-  function hideBar() { if (R.el) { const bar = q(".trr-hlbar"); bar.hidden = true; bar.dataset.mode = ""; } }
+  function hideBar() { pending = null; clearTouch(); if (R.el) { const bar = q(".trr-hlbar"); bar.hidden = true; bar.dataset.mode = ""; } }
 
   // ---------- Text and page settings ----------
 
