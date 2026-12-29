@@ -34,14 +34,15 @@
 
   // ---------- The book as HTML ----------
 
-  function runsHtml(p) {
-    return (p.Runs || []).map(r => {
-      let t = T.esc(r.Text || "");
+  let noteCourse = null; // the course whose footnote marks go in (footnotes.js)
+  function runsHtml(p, i) {
+    return T.footnotes.runsWithMarks(noteCourse, i, p.Runs || [], (text, r) => {
+      let t = T.esc(text);
       if (r.Italic) t = `<i>${t}</i>`;
       if (r.Bold) t = `<b>${t}</b>`;
       if (r.Super) t = `<sup>${t}</sup>`;
       return t;
-    }).join("");
+    });
   }
   function chartHtml(c) {
     const head = "<tr><th></th>" + (c.SeriesNames || []).map(n => `<th>${T.esc(n)}</th>`).join("") + "</tr>";
@@ -51,6 +52,7 @@
   /** Paragraphs from..to of a book, ready to read (each block knows its paragraph number). */
   T.bookHtml = (courseId, from, to) => {
     const book = T.B(courseId).book;
+    noteCourse = courseId;
     const out = [];
     let i = Math.max(0, from);
     to = Math.min(to, book.length);
@@ -59,7 +61,7 @@
       if (p.InTable) {
         const id = p.TableId, rows = {};
         const start = i, cols = new Set();
-        while (i < to && book[i].InTable && book[i].TableId === id) { const q = book[i]; cols.add(q.Col); ((rows[q.Row] ||= {})[q.Col] ||= []).push(`<span data-para="${i}">${runsHtml(q)}</span>`); i++; }
+        while (i < to && book[i].InTable && book[i].TableId === id) { const q = book[i]; cols.add(q.Col); ((rows[q.Row] ||= {})[q.Col] ||= []).push(`<span data-para="${i}">${runsHtml(q, i)}</span>`); i++; }
         // A one-column "table" is the book's boxed sidebar (a box drawn round some text). It becomes a box of ordinary
         // paragraphs that continues across pages. As a table it could only sit whole on one page, so everything past the
         // first page of it was cut off and the next page jumped to the text after it.
@@ -87,7 +89,7 @@
   function blockHtml(p, i) {
     if (p.Image) return `<figure data-para="${i}"><img alt="" data-img="${T.esc(p.Image)}"><figcaption class="tr-missing">Picture: it downloads the next time you sync on Wi-Fi.</figcaption></figure>`;
     if (p.Chart) return `<div data-para="${i}">${chartHtml(p.Chart)}</div>`;
-    const text = runsHtml(p);
+    const text = runsHtml(p, i);
     if (!text.trim()) return "";
     if (p.Heading > 0) { const h = Math.min(4, p.Heading + 1); return `<h${h} data-para="${i}">${text}</h${h}>`; }
     if (p.Caption) return `<p class="tr-cap" data-para="${i}">${text}</p>`;

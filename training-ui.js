@@ -17,6 +17,7 @@
   const stack = [];
   function openLayer(close) { stack.push(close); history.pushState({ tr: stack.length }, ""); }
   const back = () => history.back();
+  T.openLayer = openLayer; T.back = back;
   window.addEventListener("popstate", () => {
     if (window.Scripture && Scripture.takePop()) return; // Back (or ✕) closed the Scripture popup, not this screen
     const close = stack.pop(); if (close) close();
@@ -875,8 +876,23 @@
     sheet(c.Title, `<div class="tr-bookhead"><span class="tr-bar big"><span style="width:${pct}%"></span></span><small>${pct}% through the book${T.finished(id) ? " · finished" : ""}</small></div>` +
       (next ? `<button class="tr-btn primary wide" data-go="${next.index}">${T.inProgress(next) ? "Continue" : "Extra lesson"}: ${E(next.lesson.title || "Lesson " + next.number)}</button>` : "") +
       `<h3 class="tr-h">Chapters</h3>${chapters || `<p class="tr-muted">No chapter packs yet.</p>`}` +
-      `<h3 class="tr-h">Highlights (${hl.length})</h3>` + (hl.length ? hl.slice(-30).reverse().map(h => `<button class="tr-hl ${{ yellow: "hl-y", green: "hl-g", blue: "hl-b" }[h.color] || "hl-y"}" data-hl="${h.chapter}|${h.para}"><span>“${E(h.quote)}”</span>${h.note ? `<small>${E(h.note)}</small>` : ""}<small>Chapter ${h.chapter}</small></button>`).join("") : `<p class="tr-muted">Select text while reading to highlight it.</p>`),
-      el => el.onclick = e => {
+      `<h3 class="tr-h">Highlights (${hl.length})</h3>` + (hl.length ? hl.slice(-30).reverse().map(h => `<button class="tr-hl ${{ yellow: "hl-y", green: "hl-g", blue: "hl-b" }[h.color] || "hl-y"}" data-hl="${h.chapter}|${h.para}"><span>“${E(h.quote)}”</span>${h.note ? `<small>${E(h.note)}</small>` : ""}<small>Chapter ${h.chapter}</small></button>`).join("") : `<p class="tr-muted">Select text while reading to highlight it.</p>`) + `<h3 class="tr-h">Footnotes</h3><div class="tr-fnadd">${footnoteRow(id)}</div>`,
+      el => {
+        const box = el.querySelector(".tr-fnadd");
+        box.onchange = async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          box.innerHTML = `<p class="tr-muted">Reading the footnotes from ${E(file.name)}…</p>`;
+          let said;
+          try {
+            const r = await T.footnotes.addFrom(id, file);
+            said = !r.found ? "This Word file has no footnotes made with Word's footnote feature."
+              : `Added ${r.placed === r.found ? plural(r.placed, "footnote") : `${r.placed} of ${plural(r.found, "footnote")}`}.` +
+                (r.shared ? " Your other devices get them the next time they sync." : " They couldn't be saved to OneDrive just now, so they're only on this device. Add the file again when you're online.");
+          } catch (err) { said = err.message; }
+          box.innerHTML = `<p>${E(said)}</p>${footnoteRow(id)}`;
+        };
+        el.onclick = e => {
         const t = e.target.closest("[data-go],[data-rev],[data-read],[data-hl]");
         if (!t) return;
         const lessonAt = i => b.lessons[+i];
@@ -896,7 +912,14 @@
           T.openReader({ courseId: id, from, to, title: `Chapter ${ch}`, chapter: ch, goTo: para, requestClose: back });
           openLayer(T.closeReader);
         }
+        };
       });
+  }
+  /** The book page's Footnotes: what's there, and the button to choose the Word file. */
+  function footnoteRow(id) {
+    const saved = (T.books[id] || {}).notes, n = saved ? saved.notes.length : 0;
+    return `<p class="tr-muted">${n ? `${plural(n, "footnote")} from ${E(saved.file || "the Word file")}. Tap a small number while reading to see the note.` : "Choose the Word file you gave Focus for this book, once. The notes then show in the reader on all your devices."}</p>
+      <label class="tr-btn tr-file">${n ? "Read the file again" : "Add footnotes from Word file"}<input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>`;
   }
 
   // ---------- Sheets (settings, choosers) ----------

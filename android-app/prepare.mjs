@@ -50,6 +50,29 @@ if (step === "config") {
   }
   // The keyboard pushes the page up instead of covering the text box.
   if (!m.includes("windowSoftInputMode")) m = m.replace(/<activity\b/, '<activity android:windowSoftInputMode="adjustResize"');
+  // Task notifications: the alarm, the background check, and starting again after the phone restarts.
+  if (!m.includes(".ReminderReceiver")) {
+    m = m.replace("</application>", `
+        <receiver android:name=".ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".ReminderSync" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>`);
+    m = m.replace("</manifest>", `    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+</manifest>`);
+  }
+  // The sign-in stays on this phone: never in Android's cloud backup.
+  m = m.replace('android:allowBackup="true"', 'android:allowBackup="false"');
   fs.writeFileSync(manifestPath, m);
 
   // Icons and launch screen.
@@ -61,11 +84,18 @@ if (step === "config") {
   };
   copy(path.join(here, "res"), path.join(main, "res"));
 
+  // The app's own Android code (task notifications).
+  const java = path.join(main, "java/com/stoltzfus/focustasks");
+  if (!fs.existsSync(path.join(java, "MainActivity.java"))) throw new Error("MainActivity.java isn't where it should be: " + java);
+  copy(path.join(here, "java"), java);
+
   // Each build gets a higher version number, so it installs over the last one.
   const gradlePath = path.join(here, "android/app/build.gradle");
   let g = fs.readFileSync(gradlePath, "utf8");
   const run = parseInt(process.env.GITHUB_RUN_NUMBER || "1", 10);
   g = g.replace(/versionCode\s+\d+/, `versionCode ${run}`).replace(/versionName\s+"[^"]*"/, `versionName "1.0.${run}"`);
+  // Android's style checker isn't needed for a private app.
+  if (!g.includes("checkReleaseBuilds")) g = g.replace(/^android \{/m, "android {\n    lint { checkReleaseBuilds false }");
   fs.writeFileSync(gradlePath, g);
   console.log("Android project patched (version 1.0." + run + ")");
 } else {

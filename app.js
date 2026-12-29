@@ -7,6 +7,9 @@ const FOLDER = String((window.FOCUS_CONFIG || {}).folder || "Focus");
 // Hardening: the page may only ever touch these three files, in the Focus folder, and nothing else.
 const ALLOWED_FILES = new Set(["task-bin.json", "resolved-tasks.json", "projects.json", "task-removed.json",
                                "personal-tasks.json", "personal-finished.json", "personal-projects.json", "personal-removed.json"]);
+/** Your own order for each tab (long-press and drag), shared by your phone, Boox and the web. Only this app uses it. */
+const ORDER_FILE = "web-task-order.json";
+ALLOWED_FILES.add(ORDER_FILE);
 /** Two pages: your tasks, and (swipe) your personal tasks, each with its own three files. */
 const FILESETS = {
   main: ["task-bin.json", "resolved-tasks.json", "projects.json", "task-removed.json"],
@@ -14,7 +17,7 @@ const FILESETS = {
 };
 /** Where Focus opens (⋯ → Opens to): a tab, and for Tasks or Personal a view. "last" = where you left off. */
 const OPEN_TABS = [["main", "Tasks"], ["personal", "Personal"], ["training", "Training"], ["calendar", "Calendar"], ["last", "Last used"]];
-const OPEN_VIEWS = [["all", "All"], ["today", "Today"], ["upcoming", "Upcoming"], ["undated", "Undated"], ["done", "Done"], ["byproject", "By project"]];
+const OPEN_VIEWS = [["all", "All"], ["today", "Today"], ["tomorrow", "Tomorrow"], ["upcoming", "Upcoming"], ["undated", "Undated"], ["byproject", "Projects"], ["done", "Done"]];
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 function openingTab() {
@@ -128,11 +131,11 @@ function reconnect() {
 
 const cacheKey = name => "focus-file:" + name;
 function cacheGet(name) { try { const t = localStorage.getItem(cacheKey(name)); return t == null ? null : JSON.parse(t); } catch { return null; } }
-function cachePut(name, data) { try { localStorage.setItem(cacheKey(name), JSON.stringify(data)); } catch { /* full or private: still works online */ } }
+function cachePut(name, data) { try { localStorage.setItem(cacheKey(name), JSON.stringify(data)); } catch { /* full or private: still works online */ } if (window.Reminders) Reminders.changed(); }
 const arr = x => (Array.isArray(x) ? x : []);
 /** Changes made here that haven't reached OneDrive yet (kept even if you close the app). */
 let pending = (() => { try { return JSON.parse(localStorage.getItem("focus-pending") || "[]"); } catch { return []; } })();
-function savePending() { try { localStorage.setItem("focus-pending", JSON.stringify(pending)); } catch { /* private mode */ } }
+function savePending() { try { localStorage.setItem("focus-pending", JSON.stringify(pending)); } catch { /* private mode */ } if (window.Reminders) Reminders.changed(); }
 function diffList(before, after) {
   const old = new Map(before.map(x => [x.Id, JSON.stringify(x)]));
   const ids = new Set(after.map(x => x.Id));
@@ -164,9 +167,11 @@ let flushing = null, flushTimer = null;
 function scheduleFlush(ms = 300) { clearTimeout(flushTimer); flushTimer = setTimeout(() => flush().catch(syncError), ms); }
 /** Sends waiting changes, each applied to the newest copy of the files so edits from your computers aren't lost. */
 function flush() {
-  return flushing || (flushing = doFlush().finally(() => {
+  let sent = false;
+  return flushing || (flushing = doFlush().then(() => { sent = true; }).finally(() => {
     flushing = null;
-    if (pending.length && !needsSignIn) scheduleFlush(20000); // try again shortly (offline, or OneDrive busy)
+    // Changed something while the last ones were being sent: send it right after. Otherwise try again shortly (offline, or OneDrive busy).
+    if (pending.length && !needsSignIn) scheduleFlush(sent && account ? 300 : 20000);
   }));
 }
 async function doFlush() {
@@ -233,7 +238,8 @@ async function reload() {
     setStatus("Syncing…");
     if (pending.length) await flush();
     const wanted = mode;
-    await Promise.all(files().slice(0, 3).map(readFile));
+    await Promise.all([...files().slice(0, 3).map(readFile), syncOrder().catch(e => { if (e && e.code === "signin") throw e; console.warn("Task order:", e.message); }),
+      window.Reminders ? Reminders.sync().catch(e => { if (e && e.code === "signin") throw e; console.warn("Reminder times:", e.message); }) : null]);
     if (wanted !== mode) return; // you switched pages while it loaded
     showState();
     setStatus("Up to date, " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
@@ -263,6 +269,206 @@ function change(fn, message) {
   scheduleFlush(250);
 }
 
+// ---------- Your own order ----------
+
+/** Tomorrow in Personal; in Tasks, Monday on a Friday (as on your computer). */
+const skipsWeekend = () => mode === "main" && new Date().getDay() === 5;
+const nextDay = () => addDays(today(), skipsWeekend() ? 3 : 1);
+const nextDayName = () => (skipsWeekend() ? "Monday" : "Tomorrow");
+function isNextDay(t) { const n = nextDay(); return t.PlannedFor === ymd(n) || sameDay(dueOf(t), n) || sameDay(parseDate(t.SnoozedUntil), n); }
+const inView = (v, tasks) => (v === "today" ? tasks.filter(isToday) : v === "tomorrow" ? tasks.filter(isNextDay) : v === "undated" ? tasks.filter(isUndated) : tasks);
+
+/** { main: { today: { ids, names, at } … }, personal: { … } }. names: a repeating task's text, since each time around it's a new task. */
+let orders = (() => { try { return JSON.parse(localStorage.getItem("focus-order") || "{}") || {}; } catch { return {}; } })();
+const orderOf = key => { const o = (orders[mode] || {})[key]; return o && Array.isArray(o.ids) && o.ids.length ? o : null; };
+/** Tasks in your order for a tab, with any you haven't placed after them in Focus's usual order (keep: they're already sorted). */
+function inOrder(tasks, key, keep) {
+  const usual = keep ? tasks : sortTasks(tasks, today()), o = orderOf(key);
+  if (!o) return usual;
+  const at = new Map(o.ids.map((id, i) => [id, i])), live = new Set(bin.map(t => t.Id)), byName = new Map();
+  o.ids.forEach((id, i) => { const n = (o.names || {})[id]; if (n && !live.has(id) && !byName.has(n)) byName.set(n, i); });
+  const pos = t => at.get(t.Id) ?? (t.Repeat ? byName.get(t.Text) : undefined) ?? Infinity;
+  return usual.map((t, i) => [t, pos(t), i]).sort((a, b) => (a[1] === b[1] ? a[2] - b[2] : a[1] - b[1])).map(x => x[0]);
+}
+/** Saves the order you dragged a tab into. shown: the ids on screen, top to bottom. */
+function setOrder(key, shown) {
+  const d = today(), old = orderOf(key) || { ids: [], names: {} }, ids = shown.slice(), have = new Set(ids);
+  /** Puts back what isn't on screen, each after the one it used to follow. */
+  const weave = base => base.forEach((id, i) => {
+    if (have.has(id)) return;
+    let k = i - 1; while (k >= 0 && !have.has(base[k])) k--;
+    ids.splice(k < 0 ? 0 : ids.indexOf(base[k]) + 1, 0, id); have.add(id);
+  });
+  // Tasks of this tab that a search or filter is hiding (or, in one project's page, the other projects' tasks).
+  const open = bin.filter(t => key === "upcoming" || key === "tomorrow" || !isSnoozed(t, d));
+  if (key === "projects") {
+    const of = t => projects.findIndex(p => p.Id === t.Project);
+    weave([...projects.map((p, n) => n), -1].flatMap(n => inOrder(open.filter(t => of(t) === n), key)).map(t => t.Id));
+  } else if (key !== "upcoming") weave(inOrder(inView(key, open), key).map(t => t.Id));
+  // Tasks placed before that aren't in the tab today, like a repeating one that's done until tomorrow.
+  const live = new Map(bin.map(t => [t.Id, t])), names = {}, again = new Set(bin.filter(t => t.Repeat).map(t => t.Text));
+  const oldName = id => (old.names || {})[id], shownNames = new Set(ids.map(id => (live.get(id) || {}).Text));
+  weave(old.ids.filter(id => have.has(id) || live.has(id) || (again.has(oldName(id)) && !shownNames.has(oldName(id)))));
+  for (const id of ids) { const t = live.get(id); if (t ? t.Repeat : (old.names || {})[id]) names[id] = t ? t.Text : old.names[id]; }
+  putOrder(key, { ids: ids.slice(0, 1000), names, at: new Date().toISOString() });
+}
+function putOrder(key, value) {
+  (orders[mode] ||= {})[key] = value;
+  keepOrders(); lsSet("focus-order-new", "1");
+  clearTimeout(orderTimer);
+  orderTimer = setTimeout(() => { if (account) syncOrder().catch(syncError); }, 900);
+}
+let orderTimer = 0;
+const keepOrders = () => lsSet("focus-order", JSON.stringify(orders));
+/** Each tab's newest order wins, whichever device it was dragged on. */
+let ordering = null;
+function syncOrder() {
+  if (ordering) return ordering;
+  return ordering = (async () => {
+    const theirs = await readFile(ORDER_FILE);
+    const mine = lsGet("focus-order-new", "") === "1";
+    let send = false, got = false;
+    for (const m of ["main", "personal"]) {
+      const a = orders[m] || {}, b = (theirs && theirs[m]) || {};
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const x = a[key], y = b[key];
+        if (y && Array.isArray(y.ids) && (!x || String(y.at) > String(x.at))) { (orders[m] ||= {})[key] = y; got = true; }
+        else if (x && (!y || String(x.at) > String(y.at))) send = true;
+      }
+    }
+    if (got) { keepOrders(); render(); }
+    if (send && mine) {
+      const sent = JSON.stringify(orders);
+      await writeFile(ORDER_FILE, { format: 1, main: orders.main || {}, personal: orders.personal || {} });
+      if (JSON.stringify(orders) === sent) lsSet("focus-order-new", "");
+    }
+  })().finally(() => { ordering = null; if (lsGet("focus-order-new", "") === "1" && account && navigator.onLine) { clearTimeout(orderTimer); orderTimer = setTimeout(() => syncOrder().catch(() => {}), 15000); } });
+}
+const orderKey = () => (view === "byproject" || view.startsWith("project:") ? "projects" : view);
+/** Under a list you've put in your own order: a way back to the usual one. */
+function orderNote(list) {
+  if (!orderOf(orderKey())) return;
+  const p = document.createElement("p"); p.className = "ordernote";
+  p.innerHTML = `In your order. <button type="button" class="link">Use Focus's order</button>`;
+  p.querySelector("button").onclick = () => {
+    const key = orderKey(), before = orderOf(key);
+    putOrder(key, { ids: [], names: {}, at: new Date().toISOString() });
+    render();
+    undoToast("Back to Focus's order", () => { putOrder(key, { ...before, at: new Date().toISOString() }); render(); });
+  };
+  list.append(p);
+}
+function undoToast(text, undo) {
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = document.createElement("div"); t.className = "toast undo"; t.setAttribute("role", "status");
+  t.innerHTML = `<span>${esc(text)}</span><button type="button">Undo</button>`;
+  t.querySelector("button").onclick = () => { t.remove(); undo(); };
+  document.body.append(t);
+  setTimeout(() => t.remove(), 6000);
+}
+
+/** Long-press a task, then drag it where you want it (with a mouse: press and hold, then drag). */
+let taskDrag = null, holding = null;
+(function dragging() {
+  const HOLD = 380, list = $("list");
+  let timer = 0, start = null;
+  const cancel = () => {
+    clearTimeout(timer); start = null;
+    const h = holding; holding = null;
+    if (h && h.redraw) setTimeout(render, 60); // after the tap, if that's what it was
+  };
+  function begin(li, x, y) {
+    if (view === "done" || taskDrag || !li.isConnected || !$("sheet").classList.contains("hidden")) return;
+    const r = li.getBoundingClientRect(), zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--app-scale")) || 1;
+    // With Text size changed, older browsers measure the finger and the page on different scales: find which fits.
+    const k = [1, 1 / zoom, zoom].find(f => y * f >= r.top - 2 && y * f <= r.bottom + 2) || 1;
+    li.style.transform = "translateY(100px)";
+    const px = (li.getBoundingClientRect().top - r.top) / 100 || 1; // what one of our pixels comes to on that scale
+    li.style.transform = "";
+    taskDrag = { li, k, px, y, grab: y * k - r.top, ul: li.parentElement, from: ids(), home: li.parentElement.dataset.project };
+    li.classList.add("dragging"); document.body.classList.add("sorting");
+    try { navigator.vibrate && navigator.vibrate(15); } catch { /* not here */ }
+    place(y); tick();
+  }
+  const ids = () => [...list.querySelectorAll("li.task")].map(l => l.dataset.id);
+  /** Which lists it may go into: in Projects any project's; elsewhere (days, sections) its own. */
+  const lists = () => (view === "byproject" ? [...list.querySelectorAll("ul")] : [taskDrag.ul]);
+  function place(y) {
+    const g = taskDrag, li = g.li; g.y = y;
+    const top = y * g.k - g.grab;
+    li.style.transform = "";
+    const h = li.getBoundingClientRect().height, mid = top + h / 2;
+    let uls = lists(), ul = uls[0];
+    for (const u of uls) { const head = u.previousElementSibling; if (mid >= (head || u).getBoundingClientRect().top) ul = u; }
+    const others = [...ul.children].filter(x => x !== li);
+    const next = others.find(x => { const b = x.getBoundingClientRect(); return mid < b.top + b.height / 2; }) || null;
+    if (li.parentElement !== ul || li.nextElementSibling !== next) ul.insertBefore(li, next);
+    li.style.transform = `translateY(${(top - li.getBoundingClientRect().top) / g.px}px)`;
+  }
+  /** Near the top or bottom of the screen, the list scrolls along. */
+  function tick() {
+    if (!taskDrag) return;
+    const y = taskDrag.y, H = window.innerHeight, up = 90 - y, down = y - (H - 130);
+    const by = up > 0 ? -Math.min(14, 2 + up / 6) : down > 0 ? Math.min(14, 2 + down / 6) : 0;
+    if (by) { const was = window.scrollY; window.scrollBy(0, by); if (window.scrollY !== was) place(y); }
+    requestAnimationFrame(tick);
+  }
+  function drop(keep) {
+    const g = taskDrag; if (!g) return;
+    taskDrag = null;
+    g.li.classList.remove("dragging"); g.li.style.transform = ""; document.body.classList.remove("sorting");
+    const now = ids(), to = g.li.parentElement.dataset.project, id = g.li.dataset.id;
+    const moved = view === "byproject" && to !== g.home;
+    if (!keep || (!moved && now.join() === g.from.join())) { render(); return; }
+    const key = orderKey(), before = orderOf(key);
+    setOrder(key, now);
+    if (!moved) { render(); return; }
+    const t = bin.find(t => t.Id === id), was = t && [t.Project || "", t.Section || ""];
+    if (!t) { render(); return; }
+    const move = (project, section) => change(b => { const x = b.find(x => x.Id === id); if (x) { x.Project = project; x.Section = section; } });
+    move(to, "");
+    undoToast(to ? `Moved to ${projectById(to).Name}` : "Taken out of its project", () => {
+      putOrder(key, { ...(before || { ids: [], names: {} }), at: new Date().toISOString() });
+      move(...was);
+    });
+  }
+  let justDropped = 0;
+  const wait = (li, x, y) => { cancel(); start = { x, y }; holding = {}; timer = setTimeout(() => { begin(li, x, y); cancel(); }, HOLD); };
+  list.addEventListener("touchstart", e => {
+    if (taskDrag) { drop(false); return; } // a second finger: never mind
+    const li = e.target.closest("li.task");
+    if (li && li.dataset.id && e.touches.length === 1) wait(li, e.touches[0].clientX, e.touches[0].clientY); else cancel();
+  }, { passive: true });
+  list.addEventListener("touchmove", e => {
+    const t = e.touches[0];
+    if (taskDrag) { if (e.cancelable) e.preventDefault(); e.stopPropagation(); place(t.clientY); }
+    else if (start && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 9) cancel(); // you're scrolling
+  }, { passive: false });
+  const end = keep => e => {
+    cancel();
+    if (!taskDrag) return;
+    if (e.cancelable) e.preventDefault(); // no tap: it would open the task
+    justDropped = Date.now(); drop(keep);
+  };
+  list.addEventListener("touchend", end(true), { passive: false });
+  list.addEventListener("touchcancel", end(false));
+  // A mouse, on the computer.
+  list.addEventListener("mousedown", e => {
+    const li = e.target.closest("li.task");
+    if (e.button || !li || !li.dataset.id || Date.now() - justDropped < 800) return;
+    wait(li, e.clientX, e.clientY);
+  });
+  document.addEventListener("mousemove", e => {
+    if (taskDrag) { e.preventDefault(); place(e.clientY); }
+    else if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 9) cancel();
+  });
+  document.addEventListener("mouseup", () => { cancel(); if (taskDrag) { justDropped = Date.now(); drop(true); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && taskDrag) { justDropped = Date.now(); drop(false); } });
+  list.addEventListener("click", e => { if (Date.now() - justDropped < 350) { e.preventDefault(); e.stopPropagation(); } }, true);
+  list.addEventListener("contextmenu", e => { if (e.target.closest("li.task") && (taskDrag || start)) e.preventDefault(); });
+  window.addEventListener("blur", () => { cancel(); drop(false); });
+})();
+
 // ---------- Lists ----------
 
 function visible(t) {
@@ -284,34 +490,43 @@ function projectById(id) { return projects.find(p => p.Id === id); }
 function isToday(t) { const d = today(); return isPlannedToday(t, d) || isDueToday(t, d) || isOverdue(t, d); }
 
 function render() {
+  if (taskDrag) return; // don't redraw the list under your finger (letting go draws it)
+  if (holding) { holding.redraw = true; return; }
   const d = today();
   if (!view.startsWith("project:")) lsSet("focus-last-view-" + mode, view);
-  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view || (view === "byproject" && b.dataset.view === "all"))));
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view || (view.startsWith("project:") && b.dataset.view === "byproject"))));
+  // Monday on a Friday (work only), like Focus on your computer.
+  document.querySelector('#tabs [data-view="tomorrow"]').textContent = nextDayName();
+  const openTab = document.querySelector('#tabs [aria-pressed="true"]'), bar = $("tabs");
+  if (openTab && (openTab.offsetLeft - bar.offsetLeft < bar.scrollLeft || openTab.offsetLeft - bar.offsetLeft + openTab.offsetWidth > bar.scrollLeft + bar.clientWidth))
+    bar.scrollLeft = openTab.offsetLeft - bar.offsetLeft - (bar.clientWidth - openTab.offsetWidth) / 2;
   renderChips();
   const list = $("list"); list.innerHTML = "";
 
   $("projectBar").classList.toggle("hidden", !view.startsWith("project:"));
   if (view === "done") return renderDone(list);
-  const tasks = bin.filter(t => view === "upcoming" || !isSnoozed(t, d)).filter(visible);
+  const tasks = bin.filter(t => view === "upcoming" || view === "tomorrow" || !isSnoozed(t, d)).filter(visible);
   if (view === "upcoming") return renderUpcoming(list, tasks);
   if (view.startsWith("project:")) return renderProject(list, tasks, view.slice(8));
   if (view === "byproject") return renderByProject(list, tasks);
-  const shown = sortTasks(view === "today" ? tasks.filter(isToday) : view === "undated" ? tasks.filter(isUndated) : tasks, d);
+  const shown = inOrder(inView(view, tasks), view);
   if (!shown.length) {
     list.innerHTML = `<p class="empty">${view === "today"
       ? "Nothing set for today. Add a task below, or open one in All and choose Do it: Today."
+      : view === "tomorrow" ? `Nothing set for ${nextDayName() === "Monday" ? "Monday" : "tomorrow"} yet.`
       : view === "undated" ? "Every task has a date. Nice."
       : "No tasks here."}</p>`;
     return;
   }
   const ul = document.createElement("ul"); shown.forEach(t => ul.append(row(t))); list.append(ul);
+  orderNote(list);
 }
 /** One project's tasks on their own, grouped by section (like a Todoist project). */
 function renderProject(list, tasks, id) {
   const d = today(), p = projectById(id);
   if (!p) { view = "all"; return render(); }
   $("projectTitle").innerHTML = `<span class="dot" style="background:${esc(p.Color)}"></span>${esc(p.Name)}`;
-  const mine = sortTasks(tasks.filter(t => t.Project === id), d);
+  const mine = inOrder(tasks.filter(t => t.Project === id), "projects");
   if (!mine.length) { list.innerHTML = `<p class="empty">No tasks in ${esc(p.Name)}. Add one below.</p>`; return; }
   const secs = p.Sections || [];
   const groups = [["", "No section"], ...secs.map(x => [x.Id, x.Name])];
@@ -324,18 +539,20 @@ function renderProject(list, tasks, id) {
 }
 /** Every task, grouped under its project (in your project order), then tasks with no project. */
 function renderByProject(list, tasks) {
-  const d = today();
-  $("projectTitle").textContent = "By project";
-  $("projectBar").classList.remove("hidden");
   const groups = [...projects.map(p => [p, tasks.filter(t => t.Project === p.Id)]),
                   [null, tasks.filter(t => !t.Project || !projectById(t.Project))]].filter(g => g[1].length);
   if (!groups.length) { list.innerHTML = `<p class="empty">No tasks here.</p>`; return; }
   for (const [p, items] of groups) {
     const h = document.createElement("h2");
-    h.innerHTML = p ? `<span class="dot" style="background:${esc(p.Color)}"></span>${esc(p.Name)}` : "No project";
+    if (p) {
+      h.innerHTML = `<button type="button" class="projhead"><span class="dot" style="background:${esc(p.Color)}"></span>${esc(p.Name)}<span class="count">${items.length}</span></button>`;
+      h.firstElementChild.onclick = () => { view = "project:" + p.Id; render(); window.scrollTo(0, 0); };
+    } else h.textContent = "No project";
     list.append(h);
-    const ul = document.createElement("ul"); sortTasks(items, d).forEach(t => ul.append(row(t))); list.append(ul);
+    const ul = document.createElement("ul"); ul.dataset.project = p ? p.Id : "";
+    inOrder(items, "projects").forEach(t => ul.append(row(t))); list.append(ul);
   }
+  orderNote(list);
 }
 function openProjects() {
   const counts = id => bin.filter(t => t.Project === id).length;
@@ -360,7 +577,7 @@ function renderChips() {
   $("chips").querySelectorAll("button").forEach(b => b.onclick = () => { chip = b.dataset.chip; render(); });
 }
 function row(t) {
-  const d = today(), li = document.createElement("li"); li.className = "task";
+  const d = today(), li = document.createElement("li"); li.className = "task"; li.dataset.id = t.Id;
   const check = document.createElement("button");
   check.className = "check" + (t.Priority === "High" ? " high" : t.Priority === "Low" ? " low" : "");
   check.textContent = "✓"; check.setAttribute("aria-label", "Finish");
@@ -389,8 +606,9 @@ function renderUpcoming(list, tasks) {
   const order = ["Overdue", ...[...groups.keys()].filter(k => k !== "Overdue" && k !== "Later"), "Later"];
   for (const k of order) if (groups.has(k)) {
     const h = document.createElement("h2"); h.textContent = k; list.append(h);
-    const ul = document.createElement("ul"); groups.get(k).forEach(t => ul.append(row(t))); list.append(ul);
+    const ul = document.createElement("ul"); inOrder(groups.get(k), "upcoming", true).forEach(t => ul.append(row(t))); list.append(ul);
   }
+  orderNote(list);
 }
 function renderDone(list) {
   const d = today(), groups = new Map();
@@ -426,12 +644,19 @@ function add(input) {
   }, input, d, projects);
   if (!task.Text) return;
   if (view === "today" && !task.PlannedFor && !task.Due) task.PlannedFor = ymd(d); // added on Today: it's for today
+  if (view === "tomorrow" && !task.PlannedFor && !task.Due) task.PlannedFor = ymd(nextDay()); // and on Tomorrow, for that day
   if (view.startsWith("project:") && !task.Project) task.Project = view.slice(8);
   change((b, r, p) => {
     b.push(task);
     if (created && !p.some(q => q.Id === created.Id)) { p.push(created); return { projects: true }; }
     return {};
-  }, notice || (created ? `Added, in a new project: ${created.Name}` : "Added"));
+  }, notice || (created ? `Added, in a new project: ${created.Name}` : task.RemindAt ? `Added for ${sayTime(parseDate(task.RemindAt))}` : "Added"));
+}
+/** "today 7:00 PM", "Tue 7:00 PM", "Jan 14, 7:00 PM" */
+function sayTime(at) {
+  const d = today(), time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return sameDay(at, d) ? "today " + time : at > d && at < addDays(d, 7) ? at.toLocaleDateString([], { weekday: "short" }) + " " + time
+    : at.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + time;
 }
 function finish(id) {
   change((b, r) => {
@@ -439,6 +664,7 @@ function finish(id) {
     const [t] = b.splice(i, 1);
     r.push({ Id: newId(), Text: t.Text, From: t.From || "", ResolvedAt: iso(new Date()), Spent: t.Spent || 0, Estimate: t.Estimate || 0, Project: t.Project || "" });
     const again = nextRepeat(t, today()); if (again) b.push(again);
+    if (again && window.Reminders && Reminders.leadOf(t) !== null) Reminders.setLead(again, Reminders.leadOf(t)); // its own reminder time goes along
     return { resolved: true };
   }, "Done ✓");
 }
@@ -453,6 +679,13 @@ function reopen(id) {
 
 // ---------- Editing a task ----------
 
+/** A task's own early reminder, or the one set on each device. */
+function leadOptions(t) {
+  if (!window.Reminders) return '<option value="">Usual</option>';
+  const own = Reminders.leadOf(t), usual = Reminders.has ? ` (${Reminders.settings().lead > 0 ? Reminders.leadName(Reminders.settings().lead) + " before" : "none"})` : "";
+  const list = own !== null && !Reminders.CHOICES.some(c => c[0] === own) ? [...Reminders.CHOICES, [own, Reminders.leadName(own)]] : Reminders.CHOICES;
+  return `<option value="">Usual${usual}</option>` + list.map(([m, n]) => `<option value="${m}" ${m === own ? "selected" : ""}>${m > 0 ? n + " before" : n}</option>`).join("");
+}
 function openEditor(id) {
   const t = bin.find(x => x.Id === id); if (!t) return;
   const d = today(), due = dueOf(t), remind = parseDate(t.RemindAt), snooze = parseDate(t.SnoozedUntil);
@@ -467,10 +700,9 @@ function openEditor(id) {
     <label>Do it</label>${seg("plan", [["", "Any time"], [tdy, "Today"], [tmr, "Tomorrow"], ["other", "Pick a day"]], planChoice)}
     <input id="ePlanDay" type="date" class="${planChoice === "other" ? "" : "hidden"}" value="${esc(planChoice === "other" ? planned : "")}" style="margin-top:6px">
     <label>Priority</label>${seg("prio", [["High", "High"], ["Normal", "Normal"], ["Low", "Low"]], t.Priority || "Normal")}
-    <div class="row">
-      <div><label>Due date</label><input id="eDue" type="date" value="${due ? ymd(due) : ""}"></div>
-      <div><label>Reminder</label><input id="eRemind" type="datetime-local" value="${remind ? iso(remind).slice(0, 16) : ""}"></div>
-    </div>
+      <label>Due date</label><input id="eDue" type="date" value="${due ? ymd(due) : ""}">
+      <label>Time (notifies you)</label><input id="eRemind" type="datetime-local" value="${remind ? iso(remind).slice(0, 16) : ""}">
+    <div id="eLeadBox" class="${remind ? "" : "hidden"}"><label>Early reminder</label><select id="eLead">${leadOptions(t)}</select></div>
     <label>Repeats</label><input id="eRepeat" value="${esc(t.Repeat || "")}" placeholder="every friday, weekdays, every month on the 15th">
     <div class="hint" id="eRepeatHint"></div>
     <label>Project</label><select id="eProject"><option value="">None</option>${projects.map(p =>
@@ -496,6 +728,14 @@ function openEditor(id) {
     if (s.dataset.seg === "plan") $("ePlanDay").classList.toggle("hidden", b.dataset.v !== "other");
     if (s.dataset.seg === "status") $("eWaiting").classList.toggle("hidden", b.dataset.v !== "waiting");
   }));
+  $("eRemind").oninput = () => $("eLeadBox").classList.toggle("hidden", !$("eRemind").value);
+  // Moving the due date moves its time along, if they were on the same day.
+  let dueWas = $("eDue").value;
+  $("eDue").onchange = () => {
+    const r = $("eRemind").value, to = $("eDue").value;
+    if (to && dueWas && r.slice(0, 10) === dueWas) $("eRemind").value = to + r.slice(10);
+    if (to) dueWas = to;
+  };
   const segValue = name => { const b = card.querySelector(`[data-seg="${name}"] [aria-pressed="true"]`); return b ? b.dataset.v : ""; };
   const repeatHint = () => {
     const txt = $("eRepeat").value.trim(), rule = parseRepeat(txt, $("eDue").value ? parseYmd($("eDue").value) : d);
@@ -562,6 +802,7 @@ function openEditor(id) {
     };
     if (repeat && !edits.Due) edits.Due = iso(nextDate(parseRepeat(repeat, d), addDays(d, -1)));
     if (status === "waiting" && t.Status !== "waiting") edits.WaitingSince = iso(new Date());
+    if (window.Reminders) Reminders.setLead({ ...t, ...edits }, $("eLead").value === "" ? null : +$("eLead").value);
     const projectToAdd = newProject && edits.Project === newProject.Id ? newProject : null;
     close();
     change((b, r, p) => {
@@ -847,6 +1088,7 @@ function openMenu() {
     <div class="scaleRow"><span style="font-size:12px">A</span><input type="range" id="mScale" min="${SCALE_MIN * 100}" max="${SCALE_MAX * 100}" step="2" value="${pct}" aria-label="Text size"><span style="font-size:20px">A</span><b id="mScaleVal">${pct}%</b></div>
     <div class="scalePrev">Update ACH form for website</div>
     <div class="hint">Makes text, buttons and spacing bigger or smaller everywhere, Training included.</div>
+    ${window.Reminders && Reminders.native ? `<label style="margin-top:14px">Notifications</label><button type="button" id="mNotify" style="width:100%">${esc(Reminders.label())}</button>` : ""}
     <label style="margin-top:14px">Opens to</label>${chipsRow(OPEN_TABS, openTab, "opentab")}
     ${openSide ? chipsRow(OPEN_VIEWS, lsGet("focus-open-" + openSide, "all"), "openview") : ""}
     <div class="hint">${openTab === "last" ? "Focus opens where you left off." : `Focus opens on <b>${esc(OPEN_TABS.find(x => x[0] === openTab)[1])}${openSide ? " · " + esc((OPEN_VIEWS.find(x => x[0] === lsGet("focus-open-" + openSide, "all")) || OPEN_VIEWS[0])[1]) : ""}</b>.`}</div>
@@ -866,6 +1108,7 @@ function openMenu() {
     <div class="sheetbar"><button type="button" id="mSignout">Sign out</button><button type="button" id="mClose">Close</button></div>`;
   const keys = { theme: "focus-theme", ptheme: "focus-ptheme", paccent: "focus-paccent", opentab: "focus-open-tab" };
   $("mScale").oninput = e => { lsSet("focus-scale", String(e.target.value / 100)); $("mScaleVal").textContent = e.target.value + "%"; applyScale(); };
+  if ($("mNotify")) $("mNotify").onclick = () => Reminders.openSettings();
   $("mFilters").onclick = () => { filtersOpen = !filtersOpen; if (!filtersOpen) chip = "all"; closeSheet(); render(); };
   card.querySelectorAll(".chips button").forEach(b => b.onclick = () => {
     if (b.dataset.kind === "openview") lsSet("focus-open-" + openSide, b.dataset.k); else lsSet(keys[b.dataset.kind], b.dataset.k);
@@ -879,7 +1122,7 @@ function openMenu() {
   card.querySelectorAll(".seg button").forEach(b => b.onclick = () => { localStorage.setItem(keys[b.dataset.kind], b.dataset.k); applyTheme(); openMenu(); });
   $("mSignout").onclick = () => {
     closeSheet();
-    if (window.NativeAuth) { NativeAuth.signOut(); account = null; try { localStorage.removeItem("focus-known"); } catch { /* */ } showSignedIn(false); return; }
+    if (window.NativeAuth) { if (window.Reminders) Reminders.signedOut(); NativeAuth.signOut(); account = null; try { localStorage.removeItem("focus-known"); } catch { /* */ } showSignedIn(false); return; }
     client.logoutRedirect({ account });
   };
   $("mExport").onclick = openExport;
@@ -916,9 +1159,9 @@ function openAdd() {
     pulled = dy > 90 && dx < 50;
     $("ptr").classList.toggle("hidden", !pulled);
   }, { passive: true });
-  document.addEventListener("touchend", () => {
+  document.addEventListener("touchend", e => {
     $("ptr").classList.add("hidden");
-    if (pulled && account) reload();
+    if (pulled && account && !e.defaultPrevented) reload(); // (not after dragging a task)
     y0 = null; pulled = false;
   }, { passive: true });
 })();
@@ -975,7 +1218,7 @@ document.querySelectorAll("#bnav button").forEach(b => b.onclick = () => setTab(
     if (x0 === null) return;
     const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     x0 = null;
-    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - t0 > 700) return;
+    if (e.defaultPrevented || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - t0 > 700) return;
     const order = [...document.querySelectorAll("#bnav button")].map(b => b.dataset.tab);
     const next = order[order.indexOf(tab) + (dx < 0 ? 1 : -1)];
     if (next) setTab(next);
@@ -993,7 +1236,7 @@ function exportChoices() {
   const open = bin.filter(t => !isSnoozed(t, d));
   const isToday = t => isDueToday(t, d) || isOverdue(t, d) || isPlannedToday(t, d);
   const one = (header, items) => [{ header, items: sortTasks(items, d) }];
-  const viewNames = { today: "Today", all: "All tasks", upcoming: "Upcoming", undated: "Undated", done: "Done" };
+  const viewNames = { today: "Today", all: "All tasks", upcoming: "Upcoming", undated: "Undated", tomorrow: "Tomorrow", byproject: "All tasks", done: "Done" };
   const list = [
     ["Today", () => [
       { header: "Overdue", items: sortTasks(open.filter(t => isOverdue(t, d)), d) },
@@ -1095,6 +1338,7 @@ $("search").oninput = e => { search = e.target.value.trim(); render(); };
 $("tabs").querySelectorAll("button").forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
 // Get the latest whenever you come back to the page (unless you're in the middle of editing).
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && account && pending.length) flush().catch(() => {}); // leaving: send what's waiting
   if (document.hidden || !account) return;
   if ($("sheet").classList.contains("hidden")) reload(); else if (pending.length) flush().catch(() => {});
 });

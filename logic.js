@@ -88,10 +88,10 @@ function tryDate(w, i, today, inText) {
   return null;
 }
 
-/** A time at w[i]: 3pm, 3:30pm, "at 15:30", "at 3" (afternoon), "at noon". */
+/** A time at w[i]: 3pm, 3:30pm, "by 7 p.m.", "at 15:30", "at 3" (afternoon), "at noon". */
 function tryTime(w, i) {
   const W = k => (w[k] || "").replace(/[,.]/g, "");
-  let k = i; const at = W(k) === "at"; if (at) k++;
+  let k = i; const at = W(k) === "at", by = W(k) === "by"; if (at || by) k++;
   const x = W(k);
   if (x === "noon") return { h: 12, m: 0, used: k - i + 1 };
   const spaced = W(k + 1) === "am" || W(k + 1) === "pm";
@@ -101,11 +101,14 @@ function tryTime(w, i) {
   const m = /^(\d{1,2})(?::(\d{2}))?$/.exec(core);
   if (!m) return null;
   let h = +m[1]; const min = m[2] ? +m[2] : 0;
-  if (!pm && !am && !at) return null; // a bare number ("call 3 people") stays as text
+  // "by 19:30", "by 7 Tuesday", "Tuesday by 7": a time. "by 5 stores": not one.
+  const dayWord = x => weekday(x) !== null || ["today", "tonight", "tomorrow"].includes(x);
+  const byTime = by && (m[2] || dayWord(W(k + 1)) || dayWord(W(i - 1)));
+  if (!pm && !am && !at && !byTime) return null; // a bare number ("call 3 people") stays as text
   if (min > 59) return null;
   if (pm && h < 12) h += 12;
   if (am && h === 12) h = 0;
-  if (!pm && !am && !m[2] && h >= 1 && h <= 7) h += 12;
+  if (!pm && !am && m[1][0] !== "0" && h >= 1 && h <= 7) h += 12; // "at 5:30" is the afternoon; "05:30" is the morning
   if (h > 23) return null;
   return { h, m: min, used: k - i + (spaced ? 2 : 1) };
 }

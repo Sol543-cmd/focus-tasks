@@ -72,7 +72,7 @@ const READ_OK = p => {
     const parts = m[1].split("/");
     if (parts.length === 1) return /^(course\.json|progress-.+\.json)$/.test(parts[0]) && okName(parts[0]);
     if (parts.length === 2 && parts[0] === "covers") return okName(parts[1]);
-    if (parts.length === 2) return new RegExp("^" + DIR + "$", "u").test(parts[0]) && /^(book\.json|ch\d{2,3}\.focuspack)$/.test(parts[1]);
+    if (parts.length === 2) return new RegExp("^" + DIR + "$", "u").test(parts[0]) && /^(book\.json|footnotes\.json|ch\d{2,3}\.focuspack)$/.test(parts[1]);
     if (parts.length === 3 && parts[1] === "media") return new RegExp("^" + DIR + "$", "u").test(parts[0]) && okName(parts[2]);
     return false;
   }
@@ -80,7 +80,9 @@ const READ_OK = p => {
   const q = /^greek-concepts\/(.+\.quizpack)$/i.exec(p);
   return !!q && okName(q[1]);
 };
-const WRITE_OK = p => p === "training/" + MY_LOG || /^(vocab|alphabet|concepts)\.json$/.test(p);
+/** Besides its own progress and Greek: a book's footnotes, which only this app makes (footnotes.js). Never the book itself. */
+const NOTES_FILE = p => new RegExp("^training/" + DIR + "/footnotes\\.json$", "u").test(p);
+const WRITE_OK = p => p === "training/" + MY_LOG || NOTES_FILE(p) || /^(vocab|alphabet|concepts)\.json$/.test(p);
 const LIST_OK = p => new RegExp("^(training|training/covers|training/" + DIR + "|training/" + DIR + "/media|greek-concepts)$", "u").test(p);
 /** Every OneDrive request gives up after a while instead of hanging forever. */
 async function graph(url, init = {}, ms = 90000) {
@@ -256,13 +258,14 @@ async function runSync({ quick = false } = {}) {
       let bookChanged = false;
       for (const it of files) {
         const path = `training/${dir}/${it.name}`;
-        if (it.name !== "book.json" && !/^ch\d{2,3}\.focuspack$/.test(it.name)) continue;
+        if (it.name !== "book.json" && it.name !== "footnotes.json" && !/^ch\d{2,3}\.focuspack$/.test(it.name)) continue;
         try {
           const g = await fresh(path, it.etag);
           if (!g) continue;
           const data = parse(g.body);
           if (data === undefined) { skipped.push(it.name + " is busy syncing"); continue; }
           if (it.name === "book.json") entry.book = Array.isArray(data) ? data : [];
+          else if (it.name === "footnotes.json") entry.notes = data && Array.isArray(data.notes) ? data : undefined;
           else if (data && data.chapter) entry.packs[data.chapter] = data;
           g.done(); bookChanged = true;
         } catch (e) { skipped.push(`${c.Title || c.Id}, ${it.name}: ${e.message}`); }
@@ -470,6 +473,13 @@ function invalidate() { memo = new Map(); }
 T.onChange(invalidate);
 const cached = (key, fn) => { if (memo.has(key)) return memo.get(key); const v = fn(); memo.set(key, v); return v; };
 
+/** Keeps a book's footnotes here and saves them beside the book in OneDrive, for your other devices. */
+T.saveNotes = async (id, data) => {
+  const entry = T.books[id];
+  entry.notes = data;
+  await DB.put("kv", "book:" + id, entry);
+  await T.remote.put(`training/${T.safe(id)}/footnotes.json`, JSON.stringify(data));
+};
 /** One book: its paragraphs and packs, lessons in order, and quick lookups. */
 T.B = id => {
   if (bookCache.has(id)) return bookCache.get(id);

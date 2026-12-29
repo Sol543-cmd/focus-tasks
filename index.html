@@ -21,7 +21,7 @@
 <meta name="apple-mobile-web-app-title" content="Tasks">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="training.css?v=25" integrity="sha384-Ap4kSNmKAX5CaBouhrb7QzHAiNTVC8xiiNmCkgORYTez5vOji1TeWbFgtjYiWr55">
+<link rel="stylesheet" href="training.css?v=28" integrity="sha384-bf8Iqc7ulS4KtPH244hvJI0Z4/rDBPMW0vSGYujV36WQoUSdhSbo8k6Ovg4Ndqih">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Focus Tasks</title>
@@ -213,7 +213,24 @@
   /* ---------- Bottom bar layout (v17) ---------- */
   header { margin-bottom: 4px; }
   header h1 { font-size: 28px; font-weight: 650; letter-spacing: -.01em; }
-  .tabs { margin-top: 0; }
+  .tabs { margin-top: 0; scrollbar-width: none; position: relative; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: none; }
+  /* Your own order: hold a task, then drag it */
+  li.task { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  body li.task.dragging { position: relative; z-index: 5; background: var(--panel); border-radius: 10px; border-bottom-color: transparent; padding-left: 8px; padding-right: 8px;
+                          box-shadow: 0 8px 24px rgba(0,0,0,.22), 0 0 0 1.5px var(--accent); }
+  body.sorting { overscroll-behavior: none; cursor: grabbing; }
+  html.eink body li.task.dragging { box-shadow: 0 0 0 2px #000; }
+  .projhead { background: transparent; border: 0; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; display: inline-flex; align-items: center; min-height: 32px; }
+  .projhead .count { margin-left: 8px; opacity: .65; font-weight: 500; }
+  label.ncheck { display: flex; align-items: center; gap: 10px; min-height: 40px; color: inherit; font-size: 15px; margin: 0; cursor: pointer; }
+  label.ncheck input { width: 20px; height: 20px; min-height: 0; margin: 0; flex: none; accent-color: var(--accent); }
+  .nwarn { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin: 8px 0; font-size: 14px; }
+  .ordernote { color: var(--muted); font-size: 13px; margin: 14px 2px; }
+  .ordernote .link { font-size: 13px; }
+  .toast.undo { display: flex; align-items: center; gap: 14px; }
+  .toast.undo button { background: transparent; border: 0; padding: 4px 2px; min-height: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; }
   main { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
   .bnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: flex; justify-content: space-around;
           background: var(--bg); border-top: 1px solid var(--line);
@@ -264,8 +281,10 @@
     <div class="tabs" id="tabs">
       <button data-view="all" aria-pressed="true">All</button>
       <button data-view="today" aria-pressed="false">Today</button>
+      <button data-view="tomorrow" aria-pressed="false">Tomorrow</button>
       <button data-view="upcoming" aria-pressed="false">Upcoming</button>
       <button data-view="undated" aria-pressed="false">Undated</button>
+      <button data-view="byproject" aria-pressed="false">Projects</button>
       <button data-view="done" aria-pressed="false">Done</button>
     </div>
     <div id="projectBar" class="projectbar hidden"><button class="link" id="projectBack">‹ All</button><b id="projectTitle"></b></div>
@@ -294,15 +313,17 @@
 
 <div class="sheet hidden" id="sheet"><div class="card" id="sheetCard"></div></div>
 
-<script src="boot.js?v=25" integrity="sha384-lKqWD00DrGGcFGryduOO4BTStOmI86gnEVyi243+ko2P7QAowV46UTIUxjsHvYde"></script>
-<script src="msal-browser.min.js?v=25" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
-<script src="config.js?v=25"></script>
-<script src="logic.js?v=25" integrity="sha384-gbWf4y28NKLsc6JWbc0e16W5wHOidj3v+meS+gL08JZHjEmqksM3VnCr+oU8cPXK"></script>
-<script src="native.js?v=25" integrity="sha384-OxqzopWRwQsmm+NxjKz3hTfto/JgKhpjYVepbasC5XPxb6ctJkMgw665csgOCosa"></script>
-<script src="app.js?v=25" integrity="sha384-nXcPyHJTmbcrW5w/eR087xSFHJSldhAMo9kj57QocfYHTWM9a6m+54DkM66TWPsR"></script>
-<script src="training-data.js?v=25" integrity="sha384-RtXBjXjxSJmal+kyPULNRS6uHqwPPDzUiJ6SU0xPhJg9XAwVaqJNfwiWh4lp3QQ5"></script>
-<script src="training-reader.js?v=25" integrity="sha384-WvrKrKrFZ5RQBfXixmm70ZO4/+5XEbQDLXkOwEmEReQKGEOTwwkpWyBpfR1pf5Hx"></script>
-<script src="training-ui.js?v=25" integrity="sha384-WZQu/7G1c+GsMaUWWlnPTi8wMQI6bfavpi4MZ8P8WLpzwNLvrCDvVhBeSrXfzY94"></script>
-<script src="scripture.js?v=25" integrity="sha384-brtwZREWtbHgybubgWpCcQS+5IW98ousSmZbIILFzkjCm9W+BfuQ+JrChpEIV3pJ"></script>
+<script src="boot.js?v=28" integrity="sha384-lKqWD00DrGGcFGryduOO4BTStOmI86gnEVyi243+ko2P7QAowV46UTIUxjsHvYde"></script>
+<script src="msal-browser.min.js?v=28" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
+<script src="config.js?v=28"></script>
+<script src="logic.js?v=28" integrity="sha384-Qp6MRp29KqtQaPrrrXlwdT7ZDwboG0zig60PpSTPsNQDcBexn2tDLi5p8VUeam8I"></script>
+<script src="native.js?v=28" integrity="sha384-AxBqixvQ1rBx4znmK+vGXAN30nKJS90qHGWvFumOyJfsmgDzrPsQr4b7h+O6kTcN"></script>
+<script src="app.js?v=28" integrity="sha384-2sC+wx8BjaEil6ypb/v616JqCVX6+LIIaM6gL4LJ/52OGPZlEPzZBOqDie9h8/Iz"></script>
+<script src="reminders.js?v=28" integrity="sha384-ARyLZAGAs9o5UzjJtWlAGOd81b6xtUyv7o8HTdPcAGZL24X7TgFgDHZG8gTIOAPI"></script>
+<script src="training-data.js?v=28" integrity="sha384-5RPraIeRMpILYmE2cQu5pm19dFNkNb3/1tmLZfxXZ/nxYQYufpE4quWD5ZkORhmo"></script>
+<script src="footnotes.js?v=28" integrity="sha384-IId3I16LRNUC3FwoWajKQ3qvCBkX1YB7Yw9lOSpLArv3pbzZYHZqNQaqzTroKI8t"></script>
+<script src="training-reader.js?v=28" integrity="sha384-Ryoyl1Oa5lHD02qJ193oi5Sorhm5tqw9IEgUBxjfDzP7lpS5Tl1W9rPyir/5vIIv"></script>
+<script src="training-ui.js?v=28" integrity="sha384-3On3Va2LPynvcUgXttNAblYNlePP9TKq42k+TypMJQDp0OKTm368MHi3/D4bjvH5"></script>
+<script src="scripture.js?v=28" integrity="sha384-vmtvUjeYSDHVCARgKnix3nL9AOfiu7pqAZ9KHy2YCxyZw2enIx1m13VJkfmCqTuq"></script>
 </body>
 </html>

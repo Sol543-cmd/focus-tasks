@@ -99,6 +99,8 @@
     },
     account() { const s = load(); return s && s.refresh ? { username: s.username || "" } : null; },
     getToken, signIn,
+    /** What the phone needs to look at OneDrive with the app closed (kept in the app's own private storage). */
+    forReminders() { const s = load(); return s && s.refresh ? { clientId: CLIENT_ID, refresh: s.refresh } : null; },
     signOut() { save(null); }
   };
 })();

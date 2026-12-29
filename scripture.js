@@ -242,7 +242,7 @@
 
   // ---------- Making references tappable in Training ----------
 
-  const AREAS = ".tr, .trp, .trr, .trs";
+  const AREAS = ".tr, .trp, .trr, .trs, .tr-fnpop";
   const SKIP = "button, a, input, textarea, select, [contenteditable], .bref, .bref-pop, script, style, .tr-opt, .tr-choice";
   function linkIn(node) {
     if (!node || !node.isConnected) return;

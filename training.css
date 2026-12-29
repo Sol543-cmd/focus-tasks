@@ -463,3 +463,19 @@ html.eink .bref-logos i { background: #000; }
 .trr-sel b::after { content: ""; position: absolute; left: 13px; top: 8px; width: 18px; height: 18px; border-radius: 50%; background: #3B78C2; }
 html.eink .trr-sel i { background: rgba(0, 0, 0, .16); border-bottom: 2px solid #000; }
 html.eink .trr-sel b::after { background: #000; }
+
+/* ---------- Footnotes (v26) ---------- */
+.tr-fn { position: relative; cursor: pointer; color: var(--raccent, var(--tr-train)); font-weight: 600; font-style: normal; outline: none; -webkit-tap-highlight-color: transparent; }
+.tr-fn[data-n]::after { content: attr(data-n); font-size: .68em; line-height: 0; position: relative; top: -.45em; padding: 0 .1em; font-family: system-ui, sans-serif; }
+.tr-fn::before { content: ""; position: absolute; inset: -.75em -.7em -.35em; } /* a finger-sized place to tap */
+.tr-fn.on, .tr-fn:focus-visible { background: var(--rsurface); border-radius: 4px; }
+.tr-fnpop { position: fixed; inset: 0; z-index: 70; }
+.tr-fncard { position: absolute; box-sizing: border-box; width: min(420px, calc(100% - 24px)); overflow-y: auto; overscroll-behavior: contain; display: flex; gap: 10px; padding: 13px 16px; outline: none;
+  background: var(--rbg, var(--panel)); color: var(--rink, var(--text)); border: 1px solid var(--rline, var(--line)); border-radius: 12px; box-shadow: 0 10px 34px rgba(0,0,0,.28);
+  font: 16px/1.5 Georgia, "Source Serif 4 Variable", serif; overflow-wrap: anywhere; }
+.tr-fncard > div { min-width: 0; flex: 1; }
+.tr-fncard p { margin: 0 0 .6em; } .tr-fncard p:last-child { margin: 0; }
+.tr-fnno { font: 600 13px/1.85 system-ui, sans-serif; color: var(--raccent, var(--tr-train)); flex: none; }
+html.eink .tr-fncard { box-shadow: none; border: 2px solid #000; }
+.tr-file { display: inline-flex; align-items: center; position: relative; overflow: hidden; }
+.tr-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }

@@ -28,6 +28,11 @@ Install on the phone: open
 `https://github.com/<you>/<this repo>/releases/latest/download/FocusTasks.apk` in Chrome → allow installs
 from Chrome → if Play Protect warns, More details → Install anyway.
 
+## Notifications
+
+`java/` is the app's own Android code: the phone sets its own alarms from your tasks, and looks at OneDrive about
+every half hour with the app closed (it only reads). Turn them on per device: ⋯ → Notifications.
+
 ## Inside the app
 
 - Sign in once; it lasts. If Microsoft ever does want a check, tap Reconnect.
